@@ -45,13 +45,6 @@ When a new version is out, Tuner tells you and Settings › About installs it. N
 2. Open Tuner and enter your playlist: server, username and password for Xtream Codes, or an M3U link. It is stored encrypted on the device and only ever sent to your provider.
 3. For football, add two free keys in Settings › Football: one from [API-Football](https://www.api-football.com) for fixtures and match data, one from [football-data.org](https://www.football-data.org) for scores and tables. Tuner is careful with the free allowance of the first (100 calls a day).
 
-Typing with a remote is no fun. From a computer, adb can hand everything over:
-
-```sh
-adb shell "am start -n com.perso.tuner/.MainActivity --es server 'http://HOST:PORT' --es user 'NAME' --es pass 'SECRET'"
-adb shell "am start -n com.perso.tuner/.MainActivity --es football_key 'KEY' --es football_data_key 'KEY'"
-```
-
 ## Using the remote
 
 | Button | What it does |
@@ -64,17 +57,6 @@ adb shell "am start -n com.perso.tuner/.MainActivity --es football_key 'KEY' --e
 | **◀** on live TV | The channels you watched last |
 | **▶** on live TV | The match panel, when a match is on |
 | **◀ ▶** in a movie | Skip back or forward. Hold to go faster |
-
-## Building it
-
-```sh
-./gradlew assembleRelease
-adb install -r app/build/outputs/apk/release/app-release.apk
-```
-
-It needs Java 17 and the Android SDK. Put the release build on a TV, never the debug one: it is several times faster.
-
-How the app is built inside is in [docs/NOTES.md](docs/NOTES.md), and publishing a version in [RELEASING.md](RELEASING.md).
 
 ## Thanks
 
