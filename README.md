@@ -43,7 +43,8 @@ When a new version is out, Tuner tells you and Settings › About installs it. N
 
 1. Install the APK from the [latest release](https://github.com/fvhde/tuner/releases/latest).
 2. Open Tuner and enter your playlist: server, username and password for Xtream Codes, or an M3U link. It is stored encrypted on the device and only ever sent to your provider.
-3. For football, add two free keys in Settings › Football: one from [API-Football](https://www.api-football.com) for fixtures and match data, one from [football-data.org](https://www.football-data.org) for scores and tables. Tuner is careful with the free allowance of the first (100 calls a day).
+3. If your provider has no programmes for some channels, give Tuner the address of a public XMLTV guide in Settings › Playlist › Second guide. It fills those channels in by name.
+4. For football, add two free keys in Settings › Football: one from [API-Football](https://www.api-football.com) for fixtures and match data, one from [football-data.org](https://www.football-data.org) for scores and tables. Tuner is careful with the free allowance of the first (100 calls a day).
 
 ## Using the remote
 
@@ -52,7 +53,7 @@ When a new version is out, Tuner tells you and Settings › About installs it. N
 | **Arrows, OK, Back** | Move, choose, go back |
 | **Hold OK** | Save a channel, movie or series to one of your folders |
 | **Digits** | Jump to a channel number |
-| **▲** at the top of a list | Bring the menu down, in Channels, Movies, Series and the Guide |
+| **Back**, or **▲** at the top of a list | Bring the menu down, in Channels, Movies, Series and the Guide. Back again leaves the screen |
 | **▲ ▼** while watching | Show or hide the playback bar |
 | **CH+ CH−** | Next or previous channel |
 | **◀** on live TV | The channels you watched last |

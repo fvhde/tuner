@@ -114,7 +114,7 @@ fun imageHues(url: String?): Hues? {
 }
 
 /** A vivid colour of that hue, for marks and glows on the dark panels. */
-fun vivid(hue: Float): Color = oklch(.76f, .15f, hue)
+fun vivid(hue: Float): Color = rich(.78f, .20f, hue)
 
 /**
  * The accent of the moment: the colour the focus glows in and the marks are drawn with. It follows the

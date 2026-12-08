@@ -478,12 +478,23 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
 
     private fun kDock(at: Int, k: Key): Boolean {
         when (k) {
-            Key.Down, Key.Back -> dock = null
+            Key.Down -> dock = null
+            // Back a second time leaves the screen, as it did before the menu could fold.
+            Key.Back -> { dock = null; return back() }
             Key.Ok -> if (nav[at].second == screen) dock = null else navKey(at, k) {}
             Key.Left, Key.Right -> navKey(at, k) { dock = it }
             else -> Unit
         }
         return true
+    }
+
+    /**
+     * Back on a screen whose menu is folded away: the menu comes down, wherever the focus is in the
+     * lists. With the menu already down, Back leaves the screen (see [kDock]).
+     */
+    internal fun backOrDock(): Boolean {
+        if (docked && dock == null) { openDock(); return true }
+        return back()
     }
 
     /** Returns false when there is nowhere left to go back to (the activity then closes). */
@@ -947,7 +958,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             return true
         }
         fun openFolders() { guide = g.copy(z = "folders", fi = folderIndex(g.folder).coerceAtLeast(0)) }
-        if (k == Key.Back) return back()
+        if (k == Key.Back) return backOrDock()
         if (c == null) { if (k == Key.Left) openFolders() else if (k == Key.Up) openDock(); return true }
         when (k) {
             Key.Up, Key.Down -> if (k == Key.Up && g.r == 0) openDock() else guide = g.copy(r = (g.r + if (k == Key.Up) -1 else 1).coerceIn(0, rows.size - 1))
@@ -988,7 +999,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         val tree = c.tree.coerceIn(0, maxOf(0, fl.size - 1))
         val ref = fl.getOrNull(tree)?.ref ?: FolderRef.All
         val list = channelsIn(ref)
-        if (k == Key.Back) return back()
+        if (k == Key.Back) return backOrDock()
         if (c.z == "tree") {
             when (k) {
                 Key.Up, Key.Down -> if (k == Key.Up && tree == 0) openDock() else ch = c.copy(tree = (tree + if (k == Key.Up) -1 else 1).coerceIn(0, maxOf(0, fl.size - 1)), i = 0)
@@ -1459,6 +1470,14 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         }
     }
 
+    /** The second guide's address (empty: none). What is in memory is dropped, so every screen asks for its guide afresh. */
+    fun setExtraGuide(url: String) {
+        if (url.trim() == repo.prefs.extraGuide) return
+        repo.prefs.extraGuide = url
+        epg.reset()
+        toast(if (url.isBlank()) "Second guide removed" else "Second guide set · it fills in as you browse")
+    }
+
     fun setPrompt(text: String) { prompt = prompt?.copy(value = text) }
 
     private fun closePrompt() {
@@ -1552,6 +1571,12 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                 SetRow("Update now", "Last update ${p?.updatedAt?.takeIf { it > 0 }?.let(::formatDateTime) ?: "never"}", "action") { updatePlaylist() },
                 SetRow("Update automatically", "Channels, movies and series, once a day in the background while Tuner is open", "toggle", on = autoUpdate) {
                     autoUpdate = !autoUpdate; repo.prefs.autoUpdate = autoUpdate
+                },
+                SetRow(
+                    "Second guide", "A public XMLTV guide of your choice, for the channels your provider has no programmes for",
+                    "value", repo.prefs.extraGuide.let { if (it.isBlank()) "Not set" else it.substringAfter("://").substringBefore('/') },
+                ) {
+                    prompt = Prompt("Playlist", "Second guide", repo.prefs.extraGuide, "The address of an XMLTV file (.xml or .xml.gz). Leave empty for none.") { setExtraGuide(it) }
                 },
                 SetRow("Replace playlist", "Sign in to another provider. Your folders are kept.", "action") {
                     go(Screen.Setup); setup = SetupState(step = 1, type = if (p?.isXtream == false) 0 else 1)

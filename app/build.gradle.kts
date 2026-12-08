@@ -97,4 +97,6 @@ dependencies {
     implementation(libs.security.crypto)
 
     testImplementation(libs.junit)
+    // A real XmlPullParser for the guide-file tests: the one in android.jar is a stub off the device.
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
 }

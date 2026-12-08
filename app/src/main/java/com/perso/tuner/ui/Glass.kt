@@ -106,7 +106,7 @@ class Glass {
         // With nothing blurred to show: over the soft placeholder art a light tint already reads as
         // glass; over sharp video it has to be dark to stay readable.
         if (now == null || stage == IntSize.Zero) {
-            drawRect(if (videoBehind) TINT.copy(alpha = PLAIN) else TINT.copy(alpha = .6f))
+            drawRect(if (videoBehind) TINT.copy(alpha = PLAIN) else TINT.copy(alpha = CLEAR))
             return
         }
         val offset = IntOffset(-at.x.toInt(), -at.y.toInt())
@@ -127,13 +127,16 @@ class Glass {
         /** Owner token of the frames that come from the video. */
         val VIDEO = Any()
         private const val PLAIN = .8f
+        /** Over the placeholder art: dark, clear glass. The art's colour comes through it darker but as saturated as it is. */
+        private const val CLEAR = .44f
         // Together these let about 14 % of the live picture through: enough to register a cut at once,
         // not enough for an on-screen ticker behind a panel to fight with the panel's own text.
         private const val VEIL = .34f
         private const val SOLIDITY = .78f
         const val W = 160
         const val H = 90
-        private val TINT = Color(0xFF12161F)
+        // Near black and neutral: a tint with a colour of its own (it used to be a blue-grey) greys out whatever is behind it.
+        private val TINT = Color(0xFF05070A)
 
         /** Two passes of a box blur, in place. On 14 400 pixels this takes about a millisecond. */
         fun blur(bitmap: Bitmap, radius: Int) {
@@ -147,14 +150,14 @@ class Glass {
                 boxPass(dst, src, w, h, radius, horizontal = false)
             }
             // Finish the look here, on 14 400 pixels, instead of on every panel on every frame:
-            // boost the colours (saturate 150 %), then lay the dark tint over them.
+            // boost the colours (saturate 175 %), then lay the dark tint over them.
             for (i in src.indices) {
                 val p = src[i]
                 var r = p shr 16 and 0xFF; var g = p shr 8 and 0xFF; var b = p and 0xFF
                 val grey = (r * 54 + g * 183 + b * 19) shr 8
-                r = (grey + (r - grey) * 3 / 2).coerceIn(0, 255); g = (grey + (g - grey) * 3 / 2).coerceIn(0, 255); b = (grey + (b - grey) * 3 / 2).coerceIn(0, 255)
-                // 64 % tint: a little more than the mock's 55 %, so white text holds up over a bright pitch or snow.
-                r = (r * 92 + 0x12 * 164) shr 8; g = (g * 92 + 0x16 * 164) shr 8; b = (b * 92 + 0x1F * 164) shr 8
+                r = (grey + (r - grey) * 7 / 4).coerceIn(0, 255); g = (grey + (g - grey) * 7 / 4).coerceIn(0, 255); b = (grey + (b - grey) * 7 / 4).coerceIn(0, 255)
+                // 60 % tint, near black: white text holds up over a bright pitch or snow, and colours stay colours.
+                r = (r * 102 + 0x05 * 154) shr 8; g = (g * 102 + 0x07 * 154) shr 8; b = (b * 102 + 0x0A * 154) shr 8
                 src[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
             }
             bitmap.setPixels(src, 0, w, 0, 0, w, h)

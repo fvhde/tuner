@@ -156,6 +156,14 @@ class Prefs(private val context: Context) {
         get() = sp.getString("reminded", "").orEmpty()
         set(v) = sp.edit().putString("reminded", v).apply()
 
+    /**
+     * The address of a second guide (a public XMLTV file) the user chose, read for the channels their
+     * provider has no programmes for. Empty: none.
+     */
+    var extraGuide: String
+        get() = sp.getString("extraGuide", "").orEmpty()
+        set(v) = sp.edit().putString("extraGuide", v.trim()).apply()
+
     /** Remind of the followed clubs' matches without being asked, match by match. */
     var remindOurs: Boolean
         get() = sp.getBoolean("remindOurs", true)

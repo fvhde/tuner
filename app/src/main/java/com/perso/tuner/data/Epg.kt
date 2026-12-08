@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -46,6 +47,9 @@ fun List<Prog>.after(p: Prog): Prog? = firstOrNull { it.start >= p.end }
  * - Xtream: one small request per visible channel (now + the next programmes), a few at a time,
  *   most recently requested first so fast scrolling doesn't queue up stale rows;
  * - M3U + XMLTV: the guide file is downloaded once, then read again for each folder that gets opened.
+ *
+ * A channel that comes out of this with nothing is then looked for, by name, in the second guide when
+ * the user has given one (Settings › Playlist): see [wantExtra].
  */
 class Epg(private val repo: Repo, private val scope: CoroutineScope, private val cacheDir: File) {
     /** Channel key → programmes sorted by start. Missing = not loaded yet, empty = no guide data. */
@@ -70,13 +74,25 @@ class Epg(private val repo: Repo, private val scope: CoroutineScope, private val
     private val xmlWanted = LinkedHashMap<String, Channel>()
     private var xmlJob: Job? = null
 
+    /** The second guide: channels waiting to be looked for in it, and when each was last looked for. */
+    private val extraWanted = LinkedHashMap<String, Channel>()
+    private val extraTried = HashMap<String, Long>()
+    private var extraJob: Job? = null
+
+    /** The channel names the second guide lists, and the copy of the file they were read from. */
+    private var extraNames: Set<String> = emptySet()
+    private var extraNamesOf = ""
+
     init {
         repeat(WORKERS) { scope.launch(Dispatchers.IO) { worker() } }
     }
 
     /** Forget everything (new playlist). */
     fun reset() {
-        synchronized(lock) { asked.clear(); askedDeep.clear(); queue.clear(); prepared.clear(); xmlLoaded.clear(); xmlWanted.clear() }
+        synchronized(lock) {
+            asked.clear(); askedDeep.clear(); queue.clear(); prepared.clear(); xmlLoaded.clear(); xmlWanted.clear()
+            extraWanted.clear(); extraTried.clear()
+        }
         cache.clear()
         problem = null
     }
@@ -88,7 +104,8 @@ class Epg(private val repo: Repo, private val scope: CoroutineScope, private val
     fun request(visible: List<Channel>, folder: List<Channel> = visible, deep: Boolean = false) {
         val playlist = repo.playlist ?: return
         if (!playlist.isXtream) {
-            if (playlist.epgUrl.isNotBlank()) requestXml(visible, folder) else visible.forEach { if (it.key !in cache) cache[it.key] = emptyList() }
+            if (playlist.epgUrl.isNotBlank()) requestXml(visible, folder)
+            else visible.forEach { if (it.key !in cache) cache[it.key] = emptyList(); if (cache[it.key].isNullOrEmpty()) wantExtra(it) }
             return
         }
         // What was downloaded before is shown first, for the whole folder in one read; the provider is
@@ -115,6 +132,7 @@ class Epg(private val repo: Repo, private val scope: CoroutineScope, private val
             // Fetched before and nothing stored: the provider has no guide for it. Say so rather than "Loading…".
             val known = states.mapTo(HashSet()) { it.channelKey }
             withContext(Dispatchers.Main) { channels.forEach { if (it.key in known && it.key !in cache) cache[it.key] = emptyList() } }
+            channels.forEach { if (it.key in known && cache[it.key].isNullOrEmpty()) wantExtra(it) }
         } catch (e: Exception) {
             synchronized(lock) { channels.forEach { prepared.remove(it.key) } }
         }
@@ -162,9 +180,14 @@ class Epg(private val repo: Repo, private val scope: CoroutineScope, private val
                 val now = System.currentTimeMillis()
                 val fetched = if (deep) api.fullEpg(ch.streamId!!, now - PAST, now + 36 * HOUR, ::base64) else api.shortEpg(ch.streamId!!, 8, ::base64)
                 val list = fetched.map { Prog(it.start, it.end, it.title, it.desc) }
-                // A short answer must not wipe a full schedule we already hold.
                 val held = cache[ch.key]
-                if (deep || held == null || held.size <= list.size || (held.lastOrNull()?.end ?: 0) < now) store(ch.key, list)
+                if (list.isEmpty()) {
+                    // The provider has nothing for it. What is held stays (it may be the second guide's), and that guide is asked.
+                    if (held == null) store(ch.key, list)
+                    wantExtra(ch)
+                }
+                // A short answer must not wipe a full schedule we already hold.
+                else if (deep || held == null || held.size <= list.size || (held.lastOrNull()?.end ?: 0) < now) store(ch.key, list)
                 val (shortAt, deepAt) = synchronized(lock) { (asked[ch.key] ?: 0L) to (askedDeep[ch.key] ?: 0L) }
                 repo.dao.saveEpgState(EpgState(ch.key, shortAt, deepAt))
             } catch (e: Exception) {
@@ -230,13 +253,15 @@ class Epg(private val repo: Repo, private val scope: CoroutineScope, private val
                     }
                     for ((id, channels) in byId) {
                         val list = found[id].orEmpty().sortedBy { it.start }
-                        channels.forEach { store(it.key, list) }
+                        // Nothing in the file must not wipe what the second guide gave.
+                        channels.forEach { if (list.isNotEmpty() || cache[it.key].isNullOrEmpty()) store(it.key, list) }
                     }
                 }
                 withContext(Dispatchers.Main) {
                     batch.forEach { if (it.key !in cache) cache[it.key] = emptyList() }
                     problem = null
                 }
+                batch.forEach { if (cache[it.key].isNullOrEmpty()) wantExtra(it) }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     batch.forEach { if (it.key !in cache) cache[it.key] = emptyList() }
@@ -249,11 +274,85 @@ class Epg(private val repo: Repo, private val scope: CoroutineScope, private val
         }
     }
 
-    /** The downloaded XMLTV, refreshed twice a day. An old copy is better than none when the download fails. */
-    private fun guideFile(): File {
-        val url = repo.playlist?.epgUrl?.trim().orEmpty()
+    /**
+     * [ch] has no guide of its own: look for it in the second guide, if there is one. Requests are
+     * gathered for a moment, since they come one channel at a time and the file is read once for all of them.
+     */
+    private fun wantExtra(ch: Channel) {
+        val url = repo.prefs.extraGuide
+        if (url.isBlank()) return
+        synchronized(lock) {
+            if (ch.key in extraWanted || System.currentTimeMillis() - (extraTried[ch.key] ?: 0L) < EXTRA_TTL) return
+            extraWanted[ch.key] = ch
+            if (extraJob != null) return
+            extraJob = scope.launch(Dispatchers.IO) { delay(EXTRA_WAIT); runExtra(url) }
+        }
+    }
+
+    private suspend fun runExtra(url: String) {
+        while (true) {
+            val batch = synchronized(lock) {
+                if (extraWanted.isEmpty()) { extraJob = null; return }
+                extraWanted.values.toList().also { extraWanted.clear() }
+            }
+            val now = System.currentTimeMillis()
+            var triedAt = now
+            var counted = false
+            try {
+                val file = guideFile(url, EXTRA_TTL)
+                val listed = extraIndex(file)
+                // A channel goes by its name, else by the guide id its provider gave it. A guide that lists
+                // its channels settles here who is in it; one that doesn't has to be read through to find out.
+                val byName = HashMap<String, ArrayList<Channel>>()
+                for (ch in batch) {
+                    val names = listOfNotNull(guideName(ch.name), ch.epgId?.let(::guideNameOfId)).filter { it.isNotEmpty() }
+                    val name = if (listed.isEmpty()) names.firstOrNull() else names.firstOrNull { it in listed }
+                    if (name != null) byName.getOrPut(name) { ArrayList() } += ch
+                }
+                if (byName.isNotEmpty()) {
+                    withContext(Dispatchers.Main) { busy++ }
+                    counted = true
+                    val found = HashMap<String, ArrayList<Prog>>()
+                    file.inputStream().let(::maybeGunzip).use { input ->
+                        val parser = Xml.newPullParser()
+                        parser.setInput(input, null)
+                        parseXmlTvByName(parser, byName.keys, now - PAST, now + 36 * HOUR) { name, start, end, title, desc ->
+                            found.getOrPut(name) { ArrayList() } += Prog(start, end, title, desc)
+                        }
+                    }
+                    for ((name, channels) in byName) {
+                        val list = found[name]?.sortedBy { it.start } ?: continue
+                        channels.forEach { store(it.key, list) }
+                    }
+                }
+            } catch (e: Exception) {
+                // The second guide is a bonus: without it the rows stay as the provider left them. Try again in a while.
+                triedAt = now - EXTRA_TTL + RETRY
+            } finally {
+                synchronized(lock) { batch.forEach { extraTried[it.key] = triedAt } }
+                if (counted) withContext(Dispatchers.Main) { busy-- }
+            }
+        }
+    }
+
+    /** The names the second guide lists, read once for each copy of the file. */
+    private fun extraIndex(file: File): Set<String> {
+        val copy = "${file.path}:${file.lastModified()}"
+        if (copy != extraNamesOf) {
+            extraNames = file.inputStream().let(::maybeGunzip).use { input ->
+                val parser = Xml.newPullParser()
+                parser.setInput(input, null)
+                xmlTvChannelNames(parser)
+            }
+            extraNamesOf = copy
+        }
+        return extraNames
+    }
+
+    /** A downloaded XMLTV, refreshed when older than [maxAge]. An old copy is better than none when the download fails. */
+    private fun guideFile(url: String = repo.playlist?.epgUrl?.trim().orEmpty(), maxAge: Long = 12 * HOUR): File {
         val file = File(cacheDir, "guide-${url.hashCode()}.xml")
-        if (file.exists() && System.currentTimeMillis() - file.lastModified() < 12 * HOUR) return file
+        if (file.exists() && System.currentTimeMillis() - file.lastModified() < maxAge) return file
         try {
             repo.http.newCall(Request.Builder().url(url).build()).execute().use { res ->
                 if (!res.isSuccessful) throw java.io.IOException("HTTP ${res.code}")
@@ -283,5 +382,8 @@ class Epg(private val repo: Repo, private val scope: CoroutineScope, private val
         const val PRELOAD = 400
         const val RETRY = 5 * 60_000L
         const val PAST = 3 * HOUR
+        /** The second guide is downloaded once a day, and a channel looked for in it once a day. */
+        const val EXTRA_TTL = 24 * HOUR
+        const val EXTRA_WAIT = 1500L
     }
 }

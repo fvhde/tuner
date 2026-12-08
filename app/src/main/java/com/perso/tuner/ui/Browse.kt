@@ -85,11 +85,12 @@ fun HomeScreen(app: AppState) {
                     drawRect(Brush.horizontalGradient(0f to Color.Transparent, .6f to Color.Black), blendMode = BlendMode.DstIn)
                     drawRect(Brush.verticalGradient(.5f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
                 },
-                contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, alpha = .75f,
+                contentScale = ContentScale.Crop, alignment = Alignment.TopCenter,
             )
         }
     }
-    Box(Modifier.fillMaxSize().bleed().background(Brush.horizontalGradient(0f to T.Base.copy(alpha = .8f), .65f to T.Base.copy(alpha = .1f), 1f to T.Base.copy(alpha = .1f))))
+    // Dark only where the titles are: the picture itself is shown at full strength.
+    Box(Modifier.fillMaxSize().bleed().background(Brush.horizontalGradient(0f to T.Base.copy(alpha = .8f), .6f to Color.Transparent, 1f to Color.Transparent)))
     TopNav(app, if (h.z == "nav") h.nav else -1)
     art?.match?.let { f ->
         Box(Modifier.fillMaxSize().padding(top = 128.dp, end = 76.dp), contentAlignment = Alignment.TopEnd) {
@@ -500,7 +501,8 @@ private fun GuideRow(app: AppState, x: Channel, win: Long, focusTime: Long?, isR
                     Modifier.offset(x = (grid * (a - win).toFloat() / GUIDE_WINDOW).dp)
                         .width(width.dp).fillMaxHeight().padding(horizontal = 1.5.dp, vertical = 3.dp)
                         .tap { onTap(maxOf(p.start, win), f) }
-                        .round(10, fill(f, if (airing) white(.17f) else white(.06f)))
+                        // Tinted with the colour of the moment, not with white: a white veil over a dark panel is grey.
+                        .accentPill(true, 10, if (airing) .32f else .09f).round(10, fill(f))
                         .padding(horizontal = 11.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                 ) {

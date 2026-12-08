@@ -97,6 +97,8 @@ class MainActivity : ComponentActivity() {
         // adb shell am start -n com.perso.tuner/.MainActivity --es football_key KEY   (the free API-Football key)
         extras.getString("football_key")?.let { app.setFootballKey(it, extras.getString("football_base")) }
         extras.getString("football_data_key")?.let { app.setFootballDataKey(it) }
+        // adb shell am start -n com.perso.tuner/.MainActivity --es guide URL   (a second guide, an XMLTV address; "" removes it)
+        extras.getString("guide")?.let { app.setExtraGuide(it) }
         // adb shell am start -n com.perso.tuner/.MainActivity --es test_url http://host/stream.ts [--es test_alt http://host/stream.m3u8]
         // adb shell am start -n com.perso.tuner/.MainActivity --ez test_reminder true   (shows a match reminder now)
         if (extras.getBoolean("test_reminder")) app.testReminder()

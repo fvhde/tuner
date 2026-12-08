@@ -189,7 +189,7 @@ class Vod(private val app: AppState) {
         val st = state(isMovies)
         val list = shelves(isMovies)
         val items = items(isMovies)
-        if (k == Key.Back) return app.back()
+        if (k == Key.Back) return app.backOrDock()
         if (st.z == "tree") {
             when (k) {
                 Key.Up, Key.Down -> {

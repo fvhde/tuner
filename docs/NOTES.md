@@ -20,6 +20,13 @@ schedule, and the first sessions are slower. `./gradlew testDebugUnitTest` runs 
 - `data/` — Room database, Xtream client, M3U and XMLTV parsers, the per-folder guide loader (`Epg`).
   The guide is kept in the database with the time each channel was fetched, so reopening a folder
   (or the app) shows it at once and the provider is only asked again when it is old or running out.
+  A channel the provider has no programmes for is then looked up in the second guide, when the user
+  gave one (Settings › Playlist, `Prefs.extraGuide`, or `--es guide URL` at launch): a public XMLTV
+  file, downloaded once a day, whose channels are matched by name (`guideName` strips the country
+  prefix, the quality and the accents: "FR: TF1 4K HDR" is the guide's "TF1"). The file's channel list
+  is read first, so a channel it doesn't know never costs a read of the whole file (70 MB for the
+  largest French one). What it gives is stored like the provider's own, and an empty answer from the
+  provider no longer wipes it. Tuner ships no address: the user picks the guide.
 - `player/TunerPlayer` — Media3 ExoPlayer set up for MPEG-TS/HLS, with the "no video for 10 s" watchdog.
 - `ui/AppState` and `ui/Vod` — all navigation and focus as a key-driven state machine, mirroring the
   prototype. The composables only draw that state; nothing relies on Compose focus, which keeps
@@ -34,6 +41,13 @@ schedule, and the first sessions are slower. `./gradlew testDebugUnitTest` runs 
 - The background painted where no picture plays is chosen in Settings › Appearance: six styles
   (Glow, Aurora, Gradient, Horizon, Plain, Black) and a colour, Automatic or one of seven for every
   screen. They are drawn once at thumbnail size and cached (`artBitmap` in `ui/Theme`).
+  Why the look is built the way it is (it was reworked after it read as faded on an OLED TV, where
+  screenshots measured almost no true black and little colour): the base is pure black, the glows
+  are as saturated as sRGB allows at their lightness (`rich`, which lowers the chroma instead of
+  clipping, so hues don't bend) and fall away to black; the glass tint over them is near-black and
+  neutral, since a tint with a colour of its own greys out what is behind it; a lone colour's second
+  glow is its neighbour on the wheel, because the opposite colour mixes to grey in the middle of
+  the screen; and fills on panels are tinted with the accent, not with white.
 - `ui/Palette` — colour from content. Automatic takes the background's colours from what is in
   focus: the two crests of a match, a poster's two main colours, the logo of the channel last
   watched (each screen's own colour when there is nothing to take). A picture is read once at 48
@@ -51,7 +65,8 @@ schedule, and the first sessions are slower. `./gradlew testDebugUnitTest` runs 
   them in order, bar first.
   Channels, Movies, Series and the Guide give their whole height to their lists and keep the menu
   folded away as a small handle (`Dock`, `AppState.dock`): ▲ at the top of a list slides it down over
-  the screen, ▼ or Back folds it again.
+  the screen, and so does Back from anywhere in them (`AppState.backOrDock`). ▼ folds it again; Back
+  with the menu down leaves the screen, as Back did before the menu could fold.
 - The Guide: a small window and the programme in focus across the top, then the grid over the full
   width, seven channels of two lines each (name and hours). The window is the live picture of the
   channel being watched: on this screen `VideoSurface` shrinks the one video surface into it (a

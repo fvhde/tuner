@@ -59,8 +59,8 @@ fun Modifier.focusRing(fraction: Float, radius: Int, gap: Int = 4, accent: State
     val w = 3.dp.toPx()
     // The accent's halo, outside the white ring.
     if (accent != null) for (i in 6 downTo 1) {
-        val grow = g + w + i * 2.dp.toPx()
-        drawRoundRect(accent.value.copy(alpha = .09f * fraction), Offset(-grow, -grow), Size(size.width + 2 * grow, size.height + 2 * grow), CornerRadius(radius.dp.toPx() + grow))
+        val grow = g + w + i * HALO_STEP.dp.toPx()
+        drawRoundRect(accent.value.copy(alpha = HALO_ALPHA * fraction), Offset(-grow, -grow), Size(size.width + 2 * grow, size.height + 2 * grow), CornerRadius(radius.dp.toPx() + grow))
     }
     drawRoundRect(
         Color.White.copy(alpha = fraction), Offset(-g - w / 2, -g - w / 2), Size(size.width + 2 * g + w, size.height + 2 * g + w),

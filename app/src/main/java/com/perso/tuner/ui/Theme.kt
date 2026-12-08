@@ -67,17 +67,18 @@ import kotlin.math.sin
  * the activity overrides the density so that the screen is always 1280 units wide.
  */
 object T {
-    val Base = Color(0xFF0B0E14)
+    /** What is behind everything. True black: on an OLED those pixels are off, and colour next to them looks its strongest. */
+    val Base = Color(0xFF000000)
     val Ink = Color(0xFF0B0E14)
-    val Text = Color(0xFFF2F4F8)
-    val Sub = Color(0xFFF2F4F8).copy(alpha = .82f)
+    val Text = Color(0xFFFFFFFF)
+    val Sub = Color(0xFFFFFFFF).copy(alpha = .82f)
     val SubInk = Color(0xFF0B0E14).copy(alpha = .72f)
 
     /** Solid panel. The frosted-glass version over live video is for a later release. */
-    val Surface = Color(0xFF1C202A)
+    val Surface = Color(0xFF14171E)
     val Border = Color.White.copy(alpha = .14f)
-    val Live = Color(0xFFD9473F)
-    val Warn = Color(0xFFE3A33B)
+    val Live = Color(0xFFEE3A30)
+    val Warn = Color(0xFFF5A524)
 }
 
 fun white(alpha: Float) = Color.White.copy(alpha = alpha)
@@ -211,7 +212,7 @@ private fun Modifier.surface(): Modifier = composed {
         glass.draw(this, at)
         // The light along the top edge.
         val reach = minOf(64.dp.toPx(), size.height * .6f)
-        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .10f), Color.Transparent), endY = reach), size = androidx.compose.ui.geometry.Size(size.width, reach))
+        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .07f), Color.Transparent), endY = reach), size = androidx.compose.ui.geometry.Size(size.width, reach))
     }
 }
 
@@ -252,24 +253,46 @@ fun initials(name: String): String {
 /** A stable hue per channel, so the placeholder art doesn't change between visits. */
 fun hueOf(seed: String): Float = (abs(seed.hashCode()) % 360).toFloat()
 
-/** CSS `oklch(l c h)` → sRGB, to reuse the mock's colours as they are written. */
-fun oklch(l: Float, c: Float, hueDeg: Float, alpha: Float = 1f): Color {
+/** CSS `oklch(l c h)` → linear sRGB, which may fall outside 0..1 when the screen can't show that colour. */
+private fun oklchLinear(l: Float, c: Float, hueDeg: Float): DoubleArray {
     val h = Math.toRadians(hueDeg.toDouble())
     val a = c * cos(h)
     val b = c * sin(h)
     val l1 = (l + 0.3963377774 * a + 0.2158037573 * b).pow(3.0)
     val m1 = (l - 0.1055613458 * a - 0.0638541728 * b).pow(3.0)
     val s1 = (l - 0.0894841775 * a - 1.2914855480 * b).pow(3.0)
+    return doubleArrayOf(
+        4.0767416621 * l1 - 3.3077115913 * m1 + 0.2309699292 * s1,
+        -1.2684380046 * l1 + 2.6097574011 * m1 - 0.3413193965 * s1,
+        -0.0041960863 * l1 - 0.7034186147 * m1 + 1.7076147010 * s1,
+    )
+}
+
+/** CSS `oklch(l c h)` → sRGB, to reuse the mock's colours as they are written. */
+fun oklch(l: Float, c: Float, hueDeg: Float, alpha: Float = 1f): Color {
     fun gamma(x: Double): Float {
         val v = if (x <= 0.0031308) 12.92 * x else 1.055 * x.pow(1 / 2.4) - 0.055
         return v.coerceIn(0.0, 1.0).toFloat()
     }
-    return Color(
-        gamma(4.0767416621 * l1 - 3.3077115913 * m1 + 0.2309699292 * s1),
-        gamma(-1.2684380046 * l1 + 2.6097574011 * m1 - 0.3413193965 * s1),
-        gamma(-0.0041960863 * l1 - 0.7034186147 * m1 + 1.7076147010 * s1),
-        alpha,
-    )
+    val rgb = oklchLinear(l, c, hueDeg)
+    return Color(gamma(rgb[0]), gamma(rgb[1]), gamma(rgb[2]), alpha)
+}
+
+/**
+ * The strongest colour the screen can show at that lightness and hue, up to the chroma [c] asked for.
+ * Asking [oklch] for more than sRGB holds clips the channels, which bends the hue (a teal turns green);
+ * here the chroma gives way instead, so every hue comes out as vivid as it can be and still itself.
+ */
+fun rich(l: Float, c: Float, hueDeg: Float, alpha: Float = 1f): Color {
+    fun shows(chroma: Float) = oklchLinear(l, chroma, hueDeg).all { it >= -0.0005 && it <= 1.0005 }
+    if (shows(c)) return oklch(l, c, hueDeg, alpha)
+    var low = 0f
+    var high = c
+    repeat(8) {
+        val mid = (low + high) / 2
+        if (shows(mid)) low = mid else high = mid
+    }
+    return oklch(l, low, hueDeg, alpha)
 }
 
 private val artCache = object : android.util.LruCache<Long, ImageBitmap>(14) {}
@@ -308,24 +331,27 @@ private fun artBitmap(hue: Float, style: Int = 0, other: Float? = null): ImageBi
     when (style) {
         // Aurora: four neighbouring colours, one in each corner.
         1 -> {
-            glow(oklch(.54f, .15f, hue - (if (other == null) 35f else 0f)), .10f, .05f, .46f)
-            glow(oklch(.52f, .14f, other ?: (hue + 35f)), .92f, .18f, .44f)
-            glow(oklch(.42f, .12f, other?.plus(30f) ?: (hue + 95f)), .66f, 1f, .50f)
-            glow(oklch(.36f, .11f, hue - (if (other == null) 95f else 30f)), 0f, .95f, .42f)
+            glow(rich(.62f, .22f, hue - (if (other == null) 35f else 0f)), .10f, .05f, .46f)
+            glow(rich(.60f, .21f, other ?: (hue + 35f)), .92f, .18f, .44f)
+            glow(rich(.50f, .18f, other?.plus(30f) ?: (hue + 95f)), .66f, 1f, .50f)
+            glow(rich(.44f, .16f, hue - (if (other == null) 95f else 30f)), 0f, .95f, .42f)
         }
         // Gradient: one colour sliding into the dark, corner to corner.
-        2 -> sweep(0f, 0f, 1f, 1f, listOf(oklch(.42f, .13f, hue), oklch(.25f, .09f, other ?: (hue + 35f)), oklch(.13f, .03f, other ?: (hue + 70f))), floatArrayOf(0f, .55f, 1f))
+        2 -> sweep(0f, 0f, 1f, 1f, listOf(rich(.52f, .20f, hue), rich(.28f, .13f, other ?: (hue + 35f)), T.Base), floatArrayOf(0f, .55f, 1f))
         // Horizon: dark above, light rising from the bottom edge.
         3 -> {
-            sweep(0f, 0f, 0f, 1f, listOf(T.Base, T.Base, oklch(.35f, .12f, hue)), floatArrayOf(0f, .35f, 1f))
-            glow(oklch(.58f, .15f, other ?: (hue + 25f)), .5f, 1.12f, .50f)
+            sweep(0f, 0f, 0f, 1f, listOf(T.Base, T.Base, rich(.40f, .17f, hue)), floatArrayOf(0f, .35f, 1f))
+            glow(rich(.66f, .22f, other ?: (hue + 25f)), .5f, 1.12f, .50f)
         }
         // Plain: one flat dark colour. Black: nothing at all.
-        4 -> canvas.drawColor(oklch(.21f, .045f, hue).toArgb())
+        4 -> canvas.drawColor(rich(.22f, .08f, hue).toArgb())
         5 -> canvas.drawColor(android.graphics.Color.BLACK)
         else -> {
-            glow(oklch(.60f, .15f, hue), .74f, .26f, .52f)
-            glow(oklch(if (other == null) .42f else .50f, if (other == null) .10f else .14f, other ?: ((hue + 140f) % 360f)), .12f, .96f, .58f)
+            // Strong colour that falls away to black: the black is what makes the colour look lit.
+            glow(rich(.68f, .24f, hue), .74f, .26f, .54f)
+            // With one colour to go on, the second glow is its neighbour on the wheel: where the two overlap they stay a
+            // colour. The opposite colour, as it used to be, mixes to grey across the middle of the screen.
+            glow(rich(if (other == null) .52f else .60f, if (other == null) .19f else .21f, other ?: ((hue + 310f) % 360f)), .12f, .96f, .58f)
         }
     }
     return bitmap.asImageBitmap().also { artCache.put(key, it) }
@@ -389,13 +415,20 @@ fun Modifier.glow(focused: Boolean, radius: Int): Modifier {
     return drawBehind { halo(accent.value, f, radius.dp.toPx()) }
 }
 
+/**
+ * How strong the halo is (each of its rings, they add up towards the item) and how far each ring reaches.
+ * Kept low: it is a hint of colour around the white item, not a lamp. At twice this it glared on a TV.
+ */
+const val HALO_ALPHA = .04f
+const val HALO_STEP = 1.5f
+
 /** The halo itself, around the whole drawing area. */
 fun androidx.compose.ui.graphics.drawscope.DrawScope.halo(color: Color, strength: Float, radius: Float, steps: Int = 6) {
     val corner = minOf(radius, size.minDimension / 2)
     for (i in steps downTo 1) {
-        val grow = i * 2.dp.toPx()
+        val grow = i * HALO_STEP.dp.toPx()
         drawRoundRect(
-            color.copy(alpha = .09f * strength), Offset(-grow, -grow),
+            color.copy(alpha = HALO_ALPHA * strength), Offset(-grow, -grow),
             androidx.compose.ui.geometry.Size(size.width + 2 * grow, size.height + 2 * grow),
             androidx.compose.ui.geometry.CornerRadius(corner + grow),
         )
@@ -404,10 +437,10 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.halo(color: Color, strength
 
 /** Marks the chosen one of a row of pills (a tab, a category) with a wash of the accent colour. */
 @Composable
-fun Modifier.accentPill(chosen: Boolean, radius: Int): Modifier {
+fun Modifier.accentPill(chosen: Boolean, radius: Int, strength: Float = .30f): Modifier {
     if (!chosen) return this
     val accent = LocalAccent.current
     return drawBehind {
-        drawRoundRect(accent.value.copy(alpha = .30f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(minOf(radius.dp.toPx(), size.minDimension / 2)))
+        drawRoundRect(accent.value.copy(alpha = strength), cornerRadius = androidx.compose.ui.geometry.CornerRadius(minOf(radius.dp.toPx(), size.minDimension / 2)))
     }
 }
