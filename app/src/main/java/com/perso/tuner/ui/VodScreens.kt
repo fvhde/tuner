@@ -106,7 +106,7 @@ fun BrowseScreen(app: AppState, isMovies: Boolean) {
     Row(Modifier.fillMaxSize().padding(start = 20.dp, top = 20.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.width(280.dp).fillMaxHeight().panel().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             SlidingList(
-                shelves.size, st.tree, TREE_ROWS, 38, lead = TREE_ROWS / 2 - 1, cursor = st.z == "tree", cursorRadius = 12,
+                shelves.size, st.tree, TREE_ROWS, 38, lead = TREE_ROWS / 2 - 1, cursor = st.z == "tree" && app.dock == null, cursorRadius = 12,
                 onTap = { vod.tapShelf(isMovies, it) }, onDrag = { vod.aimShelf(isMovies, it) },
             ) { i, focused ->
                 val line = shelves[i]
@@ -133,7 +133,7 @@ fun BrowseScreen(app: AppState, isMovies: Boolean) {
                     Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         for (i in r * cols until minOf(items.size, (r + 1) * cols)) {
                             val it = items[i]
-                            Poster(it.name, it.poster, st.z == "grid" && st.i == i, 168, 252, onTap = { app.touch(st.z == "grid" && st.i == i) { vod.aimPoster(isMovies, i) } })
+                            Poster(it.name, it.poster, st.z == "grid" && st.i == i && app.dock == null, 168, 252, onTap = { app.touch(st.z == "grid" && st.i == i) { vod.aimPoster(isMovies, i) } })
                         }
                     }
                 }

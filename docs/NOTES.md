@@ -49,6 +49,16 @@ schedule, and the first sessions are slower. `./gradlew testDebugUnitTest` runs 
 - The top menu (`TopNav` in `ui/Components`): the places to watch something sit in the bar; Search
   and Settings are two round glass buttons on the right, beside the clock. ◀ ▶ run through all of
   them in order, bar first.
+  Channels, Movies, Series and the Guide give their whole height to their lists and keep the menu
+  folded away as a small handle (`Dock`, `AppState.dock`): ▲ at the top of a list slides it down over
+  the screen, ▼ or Back folds it again.
+- The Guide: a small window and the programme in focus across the top, then the grid over the full
+  width, seven channels of two lines each (name and hours). The window is the live picture of the
+  channel being watched: on this screen `VideoSurface` shrinks the one video surface into it (a
+  surface has square corners, so the guide paints over them), the background is the ordinary one
+  and no frame is grabbed for the glass. With nothing playing it shows the logo of the channel in
+  focus. "Now" is one accent line down the grid
+  with its mark in the hours; a channel's "HD", "FHD"… is taken out of its name and shown as a tag.
 - Touch (Tuner on a phone or a tablet, where it runs letterboxed in landscape). The interface stays
   the remote's: a tap puts the focus on what is touched, and a tap on what already has the focus is
   OK, so a list works as with the remote (one tap shows what a line is about, a second opens it).

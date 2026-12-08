@@ -52,6 +52,7 @@ When a new version is out, Tuner tells you and Settings › About installs it. N
 | **Arrows, OK, Back** | Move, choose, go back |
 | **Hold OK** | Save a channel, movie or series to one of your folders |
 | **Digits** | Jump to a channel number |
+| **▲** at the top of a list | Bring the menu down, in Channels, Movies, Series and the Guide |
 | **▲ ▼** while watching | Show or hide the playback bar |
 | **CH+ CH−** | Next or previous channel |
 | **◀** on live TV | The channels you watched last |

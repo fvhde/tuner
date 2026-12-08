@@ -1,5 +1,15 @@
 package com.perso.tuner.ui
 
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
 import com.perso.tuner.data.UpdateState
 import android.view.SurfaceView
 import androidx.compose.foundation.layout.size
@@ -58,14 +68,16 @@ fun minutesLabel(millis: Long): String {
  * picture are handed to [Glass] for the panels on top.
  */
 @Composable
-fun VideoSurface(player: TunerPlayer, frost: Boolean, lastInput: () -> Long) {
+fun VideoSurface(player: TunerPlayer, frost: Boolean, window: Boolean = false, lastInput: () -> Long) {
     val glass = LocalGlass.current
     var view by remember { mutableStateOf<SurfaceView?>(null) }
     LaunchedEffect(view, frost, glass) {
         val v = view
         if (v != null && frost && glass != null) captureVideo(v, glass, lastInput)
     }
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+    // The guide shows the picture in the small window at its top-left corner (see GuideScreen); everywhere else it fills the screen.
+    val frame = if (window) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(start = 20.dp, top = 20.dp).size(GUIDE_PREVIEW_WIDTH.dp, GUIDE_PREVIEW_HEIGHT.dp) else Modifier.fillMaxSize()
+    Box(frame.background(Color.Black), contentAlignment = Alignment.Center) {
         val aspect = player.aspect
         AndroidView(
             factory = { context -> SurfaceView(context).also { player.exo.setVideoSurfaceView(it); view = it } },
@@ -157,6 +169,36 @@ fun TopNav(app: AppState, navFocus: Int) {
                 }
             }
             if (app.showClock) Box(Modifier.height(48.dp).panel(999).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) { Tx(formatTime(app.now), 20, 800) }
+        }
+    }
+}
+
+/**
+ * The top menu of the screens that give their whole height to a list (see [AppState.dock]): folded
+ * away as a small handle, it slides down over the screen when ▲ is pressed at the top of the list.
+ */
+@Composable
+fun Dock(app: AppState) {
+    val open = app.dock != null
+    AnimatedVisibility(!open, enter = fadeIn(tween(220)), exit = fadeOut(tween(100))) {
+        Box(Modifier.fillMaxWidth().height(20.dp).tap { app.toggleDock() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.width(56.dp).height(5.dp).round(999, white(.34f)))
+        }
+    }
+    var last by remember { mutableIntStateOf(0) }
+    app.dock?.let { last = it }
+    AnimatedVisibility(
+        open,
+        enter = slideInVertically(tween(240)) { -it } + fadeIn(tween(180)),
+        exit = slideOutVertically(tween(200)) { -it } + fadeOut(tween(160)),
+    ) {
+        // A tap anywhere below the menu folds it away again.
+        Box(Modifier.fillMaxSize().tap { app.toggleDock() }) {
+            Box(Modifier.fillMaxWidth()) {
+                // The screen underneath is hidden where the menu sits, so the two don't read as one.
+                Box(Modifier.matchParentSize().bleed().background(Brush.verticalGradient(0f to T.Base.copy(alpha = .98f), .66f to T.Base.copy(alpha = .94f), 1f to Color.Transparent)))
+                Box(Modifier.padding(bottom = 40.dp)) { TopNav(app, app.dock ?: last) }
+            }
         }
     }
 }

@@ -83,10 +83,12 @@ fun TunerRoot(app: AppState) {
     val video = videoScreen && status != PlayStatus.Idle
     // Blurred frames are only worth grabbing while a panel is actually over the picture.
     val panelsOverVideo = app.screen != Screen.Play || app.play.osd || app.play.sw || app.modal != null || app.num.isNotEmpty() || app.matchPanel != null || app.matchPrompt != null
+    // The guide keeps the picture in a small window of its own and sits on the background like a screen without video.
+    val windowed = app.screen == Screen.Guide
     SideEffect {
         glass.on = app.glass
         glass.radius = intArrayOf(2, 4, 8)[app.glassBlur.coerceIn(0, 2)]
-        glass.videoIsBehind(video)
+        glass.videoIsBehind(video && !windowed)
     }
 
     // One slow clock for everything that moves by itself (the background's drift, the LIVE badges): a
@@ -103,8 +105,8 @@ fun TunerRoot(app: AppState) {
             },
         ) {
             // No point painting the art under a picture that covers it.
-            if (!video) ArtLayer(tones, app.backdrop)
-            if (video) VideoSurface(app.player, frost = app.glass && panelsOverVideo && status == PlayStatus.Playing) { app.lastKeyAt }
+            if (!video || windowed) ArtLayer(tones, app.backdrop)
+            if (video) VideoSurface(app.player, frost = app.glass && panelsOverVideo && !windowed && status == PlayStatus.Playing, window = windowed) { app.lastKeyAt }
             // Everything else keeps clear of a phone's camera notch (a TV has none).
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
             if (!app.booted) {
@@ -137,6 +139,8 @@ fun TunerRoot(app: AppState) {
                     }
                 }
             }
+
+            if (app.docked) Dock(app)
 
             // The match panel slides in from the right, over the picture or over the hub.
             var lastMatch by remember { mutableStateOf<MatchPanelState?>(null) }

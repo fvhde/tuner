@@ -198,6 +198,7 @@ class Vod(private val app: AppState) {
                     val step = if (k == Key.Up) -1 else 1
                     do { t += step } while (t in list.indices && list[t].head)
                     if (t in list.indices) { set(isMovies, st.copy(tree = t, i = 0)); load(isMovies) }
+                    else if (k == Key.Up) app.openDock()
                 }
                 Key.Right, Key.Ok -> if (items.isNotEmpty() && !loading) set(isMovies, st.copy(z = "grid"))
                 else -> Unit
@@ -209,7 +210,7 @@ class Vod(private val app: AppState) {
         when (k) {
             Key.Left -> set(isMovies, if (col > 0) st.copy(i = st.i - 1) else st.copy(z = "tree"))
             Key.Right -> if (col < cols - 1 && st.i + 1 < items.size) set(isMovies, st.copy(i = st.i + 1))
-            Key.Up -> if (row > 0) set(isMovies, st.copy(i = st.i - cols))
+            Key.Up -> if (row > 0) set(isMovies, st.copy(i = st.i - cols)) else app.openDock()
             Key.Down -> if ((row + 1) * cols < items.size) set(isMovies, st.copy(i = minOf(st.i + cols, items.size - 1)))
             Key.Ok -> items.getOrNull(st.i)?.let { if (isMovies) openMovie(it.id) else openSeries(it.id) }
             Key.Menu -> items.getOrNull(st.i)?.let { app.openSave((if (isMovies) "m:" else "s:") + it.id, parseTitle(it.name).name) }

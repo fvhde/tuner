@@ -148,7 +148,7 @@ fun languageName(code: String): String = java.util.Locale(code).let { it.getDisp
 
 const val MINUTE = 60_000L
 const val GUIDE_WINDOW = 150 * MINUTE
-const val GUIDE_ROWS = 10
+const val GUIDE_ROWS = 7
 const val CHANNEL_ROWS = 8
 const val SWITCHER_ROWS = 7
 const val RECENT_COUNT = 5
@@ -443,6 +443,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
 
     private fun show(s: Screen) {
         screen = s
+        dock = null
         // Live TV keeps running behind Home (muted), the channel list and the guide. Anywhere else it is
         // stopped: most accounts allow a single connection, and a movie needs it.
         val liveScreen = s == Screen.Play || s == Screen.Channels || s == Screen.Guide || s == Screen.Home
@@ -459,6 +460,30 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     private fun top(s: Screen) {
         hist = if (s == Screen.Home) emptyList() else listOf(Screen.Home)
         show(s)
+    }
+
+    /**
+     * Channels, Movies, Series and Guide give the whole screen to their lists and keep the top menu
+     * folded away: ▲ from the top of a list unfolds it. This is the entry it has in focus while open,
+     * null while folded.
+     */
+    var dock by mutableStateOf<Int?>(null)
+        private set
+    val docked get() = screen == Screen.Channels || screen == Screen.Guide || screen == Screen.Movies || screen == Screen.Series
+
+    internal fun openDock() { if (docked) dock = navIndex(screen) }
+
+    /** Touch: the little handle at the top of the screen. */
+    fun toggleDock() { if (dock == null) openDock() else dock = null }
+
+    private fun kDock(at: Int, k: Key): Boolean {
+        when (k) {
+            Key.Down, Key.Back -> dock = null
+            Key.Ok -> if (nav[at].second == screen) dock = null else navKey(at, k) {}
+            Key.Left, Key.Right -> navKey(at, k) { dock = it }
+            else -> Unit
+        }
+        return true
     }
 
     /** Returns false when there is nowhere left to go back to (the activity then closes). */
@@ -491,6 +516,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             }
         }
         if (matchPanel != null) { kMatch(k); return true }
+        dock?.let { if (docked) return kDock(it.coerceIn(0, nav.size - 1), k) }
         return when (screen) {
             Screen.Home -> kHome(k)
             Screen.Guide -> kGuide(k)
@@ -922,9 +948,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         }
         fun openFolders() { guide = g.copy(z = "folders", fi = folderIndex(g.folder).coerceAtLeast(0)) }
         if (k == Key.Back) return back()
-        if (c == null) { if (k == Key.Left) openFolders(); return true }
+        if (c == null) { if (k == Key.Left) openFolders() else if (k == Key.Up) openDock(); return true }
         when (k) {
-            Key.Up, Key.Down -> guide = g.copy(r = (g.r + if (k == Key.Up) -1 else 1).coerceIn(0, rows.size - 1))
+            Key.Up, Key.Down -> if (k == Key.Up && g.r == 0) openDock() else guide = g.copy(r = (g.r + if (k == Key.Up) -1 else 1).coerceIn(0, rows.size - 1))
             Key.Left, Key.Right -> {
                 val cells = guideCells(c, g.win)
                 val cur = focusedCell(cells, g.t, g.win)
@@ -965,14 +991,14 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         if (k == Key.Back) return back()
         if (c.z == "tree") {
             when (k) {
-                Key.Up, Key.Down -> ch = c.copy(tree = (tree + if (k == Key.Up) -1 else 1).coerceIn(0, maxOf(0, fl.size - 1)), i = 0)
+                Key.Up, Key.Down -> if (k == Key.Up && tree == 0) openDock() else ch = c.copy(tree = (tree + if (k == Key.Up) -1 else 1).coerceIn(0, maxOf(0, fl.size - 1)), i = 0)
                 Key.Right, Key.Ok -> if (list.isNotEmpty()) ch = c.copy(z = "list")
                 else -> Unit
             }
             return true
         }
         when (k) {
-            Key.Up, Key.Down -> ch = c.copy(i = (c.i + if (k == Key.Up) -1 else 1).coerceIn(0, maxOf(0, list.size - 1)))
+            Key.Up, Key.Down -> if (k == Key.Up && c.i == 0) openDock() else ch = c.copy(i = (c.i + if (k == Key.Up) -1 else 1).coerceIn(0, maxOf(0, list.size - 1)))
             Key.Left -> ch = c.copy(z = "tree")
             Key.Ok -> list.getOrNull(c.i)?.let { playLive(it, ref) }
             Key.Menu -> list.getOrNull(c.i)?.let { openSave(it) }
@@ -1146,6 +1172,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     fun tapNav(i: Int) {
         if (!booted) return
         lastKeyAt = System.currentTimeMillis()
+        if (nav.getOrNull(i)?.second == screen) { dock = null; return }
         navKey(i, Key.Ok) {}
     }
 

@@ -1,5 +1,12 @@
 package com.perso.tuner.ui
 
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import com.perso.tuner.player.PlayStatus
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -198,7 +205,7 @@ fun ChannelsScreen(app: AppState) {
 
     Row(Modifier.fillMaxHeight().padding(start = 20.dp, top = 20.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         FolderTree(
-            app, tree, c.z == "tree", TREE_ROWS, Modifier.width(280.dp).fillMaxHeight().panel().padding(10.dp),
+            app, tree, c.z == "tree" && app.dock == null, TREE_ROWS, Modifier.width(280.dp).fillMaxHeight().panel().padding(10.dp),
             onTap = { i -> app.touch(c.z == "tree" && tree == i) { app.ch = c.copy(z = "tree", tree = i, i = 0) } },
             onDrag = { i -> app.ch = c.copy(z = "tree", tree = i, i = 0) },
         )
@@ -214,7 +221,7 @@ fun ChannelsScreen(app: AppState) {
             Box(Modifier.fillMaxWidth().height((CHANNEL_ROWS * 72 - 2).dp).graphicsLayer { alpha = reveal }) {
                 if (rested) key(folder?.ref) {
                     SlidingList(
-                        list.size, c.i, CHANNEL_ROWS, 70, cursor = c.z == "list",
+                        list.size, c.i, CHANNEL_ROWS, 70, cursor = c.z == "list" && app.dock == null,
                         onTap = { i -> app.touch(c.z == "list" && c.i == i) { app.ch = c.copy(z = "list", i = i) } },
                         onDrag = { i -> app.ch = c.copy(z = "list", i = i) },
                     ) { i, focused ->
@@ -286,51 +293,126 @@ private fun NowNextCard(app: AppState, c: Channel) {
 
 // ------------------------------------------------------------------ Guide
 
-// The mock gives the channel column 200, which cuts real names off before the part that tells
-// them apart ("CANAL+ FOOT HD" / "… FHD"), so it gets 250 and the grid the rest of the 884 panel.
-private const val CHANNEL_COLUMN = 250
-private const val GRID_WIDTH = 884 - CHANNEL_COLUMN
+private const val CHANNEL_COLUMN = 240
+private const val GRID_WIDTH = 1240 - CHANNEL_COLUMN
+private const val GUIDE_ROW = 61
+
+/** The small window at the guide's top-left corner, where the channel being watched keeps playing. */
+const val GUIDE_PREVIEW_WIDTH = 267
+const val GUIDE_PREVIEW_HEIGHT = 150
+
+private val QUALITY = Regex("""\s+(4K|UHD|FHD|HD|SD|LOW|HEVC)\b\+?""", RegexOption.IGNORE_CASE)
+
+/** "CANAL+ SPORT FHD" reads better in a guide as the name with a small "FHD" tag under it. */
+private fun nameAndQuality(name: String): Pair<String, String?> {
+    val found = QUALITY.findAll(name).lastOrNull() ?: return name to null
+    val rest = name.removeRange(found.range).trim()
+    return if (rest.length < 2) name to null else rest to found.groupValues[1].uppercase()
+}
 
 @Composable
 fun GuideScreen(app: AppState) {
     val g = app.guide
     val rows = app.channelsIn(g.folder)
-    val top = windowTop(g.r, rows.size, GUIDE_ROWS, lead = 4)
-    val shown = rows.subList(top, minOf(rows.size, top + GUIDE_ROWS))
+    val top = windowTop(g.r, rows.size, GUIDE_ROWS, lead = 3)
     LaunchedEffect(g.folder, top, app.repo.library) {
         delay(250)
         app.epg.request(rows.subList(top, minOf(rows.size, top + GUIDE_ROWS + 3)), rows, deep = true)
     }
-    // The mock's grid is 634 wide; on a wider screen it takes what its panel has.
+    // The grid takes what its panel has: 1000 wide on a TV, more on a wider screen.
     var grid by remember { mutableIntStateOf(GRID_WIDTH) }
     val density = LocalDensity.current.density
     val focused = rows.getOrNull(g.r)
     val cellsOfFocused = focused?.let { app.guideCells(it, g.win) }
     val cell = cellsOfFocused?.let { it[app.focusedCell(it, g.t, g.win)] }
+    val accent = LocalAccent.current
 
-    Row(Modifier.fillMaxSize().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column(Modifier.weight(1f).fillMaxHeight().onSizeChanged { grid = maxOf(GRID_WIDTH, (it.width / density).toInt() - CHANNEL_COLUMN) }.panel()) {
-            Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tx((if (g.win <= app.guideBase() + 12 * 60 * MINUTE) "Today, " else "") + formatDay(g.win), 18, 800)
-                Row(Modifier.tap { app.openGuideFolders() }.round(999, white(.12f)).padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Ic(Icons.CaretLeft, 18)
-                    Ic(Icons.FolderOpen, 18)
-                    Tx(app.folderName(g.folder), 16, 700)
+    // The channel being watched keeps playing in the window at the top-left (the picture itself is placed
+    // there by VideoSurface, underneath: this only frames it); with nothing playing, the channel in focus.
+    val onAir = if (app.player.status != PlayStatus.Idle) app.channel(app.play.ch) else null
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Row(Modifier.fillMaxWidth().height(GUIDE_PREVIEW_HEIGHT.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(
+                Modifier.width(GUIDE_PREVIEW_WIDTH.dp).fillMaxHeight().tap { if (g.z == "grid") app.key(Key.Ok) }
+                    .then(
+                        if (onAir == null) Modifier.clip(RoundedCornerShape(16.dp)).art(hueOf(focused?.name ?: "guide"))
+                        // A video surface has square corners: round them off by painting over them.
+                        else Modifier.drawWithContent {
+                            drawContent()
+                            val r = CornerRadius(16.dp.toPx())
+                            val bounds = Rect(Offset.Zero, size)
+                            drawPath(Path().apply { fillType = PathFillType.EvenOdd; addRect(bounds); addRoundRect(RoundRect(bounds, r)) }, T.Base)
+                            drawRoundRect(Color.White.copy(alpha = .16f), cornerRadius = r, style = Stroke(1.dp.toPx()))
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                val shown = onAir ?: focused
+                if (shown != null) {
+                    if (onAir == null) Logo(shown.logo, shown.name, 70, 16, focused = false, textSize = 24)
+                    Row(
+                        Modifier.align(Alignment.BottomStart).fillMaxWidth().background(T.Base.copy(alpha = .66f)).padding(horizontal = 14.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (onAir != null) Ic(Icons.Play, 13)
+                        Tx("${shown.num} · ${shown.name}", 15, 800, modifier = Modifier.weight(1f))
+                    }
                 }
-                Tx(
-                    app.epg.problem ?: if (app.epg.busy > 0) "Loading guide for ${app.folderName(g.folder)}…" else "${rows.size} channel${if (rows.size == 1) "" else "s"}",
-                    15, color = text(.8f), modifier = Modifier.weight(1f),
-                )
-                Tx(formatTime(app.now), 22, 800)
             }
-            Divider(.1f)
-            Row(Modifier.fillMaxWidth().height(38.dp)) {
-                Spacer(Modifier.width(CHANNEL_COLUMN.dp))
+            Row(Modifier.weight(1f).fillMaxHeight().panel().padding(horizontal = 24.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (focused != null && cell != null) {
+                        val p = cell.prog
+                        Tx(if (cell.none) focused.name else p.title, 26, 800, spacing = -.01f)
+                        if (cell.none) {
+                            Tx(p.title, 16, color = text(.85f))
+                        } else {
+                            val status = when {
+                                p.start <= app.now && p.end > app.now -> "On now · ${minutesLabel(p.end - app.now)} left"
+                                p.start > app.now -> "Starts in ${minutesLabel(p.start - app.now)}"
+                                else -> "Earlier today"
+                            }
+                            Tx("${formatTime(p.start)} – ${formatTime(p.end)}  ·  $status", 16, 600, text(.9f))
+                            if (!p.desc.isNullOrBlank()) Tx(p.desc, 15, color = text(.8f), maxLines = 3, lineHeight = 1.4f, modifier = Modifier.padding(top = 2.dp))
+                        }
+                    }
+                }
+                Tx(formatTime(app.now), 24, 800)
+            }
+        }
+
+        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.tap { app.openGuideFolders() }.round(999, white(.12f)).padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Ic(Icons.CaretLeft, 16)
+                Ic(Icons.FolderOpen, 16)
+                Tx(app.folderName(g.folder), 15, 700)
+            }
+            Tx(
+                app.epg.problem ?: if (app.epg.busy > 0) "Loading guide for ${app.folderName(g.folder)}…" else "${rows.size} channel${if (rows.size == 1) "" else "s"}",
+                15, color = text(.8f), modifier = Modifier.weight(1f),
+            )
+            KeyTag("OK")
+            Tx("Watch", 15, color = text(.85f))
+            Tx("◀  Folders", 15, color = text(.85f), modifier = Modifier.padding(start = 8.dp))
+        }
+
+        Column(Modifier.fillMaxWidth().weight(1f).onSizeChanged { grid = maxOf(600, (it.width / density).toInt() - CHANNEL_COLUMN) }.panel(18)) {
+            val nowX = (app.now - g.win).toFloat() / GUIDE_WINDOW
+            Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+                Tx(formatDay(g.win).uppercase(), 14, 800, text(.85f), Modifier.width(CHANNEL_COLUMN.dp).padding(start = 18.dp), spacing = .08f)
                 Box(Modifier.width(grid.dp).fillMaxHeight()) {
+                    // "Now" has its own mark; an hour that would sit under it is left out.
+                    val nowAt = grid * nowX
                     for (m in 0 until 150 step 30) {
-                        Row(Modifier.offset(x = (grid * m / 150f).dp).fillMaxHeight()) {
-                            Box(Modifier.width(1.dp).fillMaxHeight().background(white(.12f)))
-                            Tx(formatTime(g.win + m * MINUTE), 16, 600, text(.85f), Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
+                        val x = grid * m / 150f
+                        if (nowX in 0f..1f && x + 64 > nowAt - 58 && x < nowAt + 58) continue
+                        Tx(formatTime(g.win + m * MINUTE), 17, 700, text(.9f), Modifier.offset(x = x.dp).align(Alignment.CenterStart).padding(start = 12.dp))
+                    }
+                    if (nowX in 0f..1f) {
+                        Box(Modifier.offset(x = (nowAt - 55).dp).width(110.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                            Box(Modifier.drawBehind { drawRoundRect(accent.value, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2)) }.padding(horizontal = 12.dp, vertical = 3.dp)) {
+                                Tx("NOW ${formatTime(app.now)}", 14, 800, T.Base, spacing = .04f)
+                            }
                         }
                     }
                 }
@@ -339,7 +421,7 @@ fun GuideScreen(app: AppState) {
             val rested = settled(g.folder) == g.folder
             val reveal by animateFloatAsState(if (rested) 1f else 0f, tween(if (rested) 160 else 0), label = "grid")
             Box(
-                Modifier.fillMaxWidth().graphicsLayer { alpha = reveal }
+                Modifier.fillMaxWidth().weight(1f).graphicsLayer { alpha = reveal }
                     // A finger sliding sideways moves through time, half an hour for each half hour's width.
                     .pointerInput(grid) {
                         var travelled = 0f
@@ -353,58 +435,29 @@ fun GuideScreen(app: AppState) {
                     },
             ) {
                 if (rested) key(g.folder) {
-                    SlidingList(rows.size, g.r, GUIDE_ROWS, 55, gap = 1, lead = 4, onDrag = { i -> app.guide = g.copy(z = "grid", r = i) }) { i, _ ->
+                    SlidingList(rows.size, g.r, GUIDE_ROWS, GUIDE_ROW, gap = 1, lead = 3, onDrag = { i -> app.guide = g.copy(z = "grid", r = i) }) { i, _ ->
                         val isRow = i == g.r
                         // A tap lands on a programme (or on the channel's name): a second one watches the channel.
-                        GuideRow(app, rows[i], g.win, if (isRow && g.z == "grid") g.t else null, isRow, grid) { start, focused ->
+                        GuideRow(app, rows[i], g.win, if (isRow && g.z == "grid" && app.dock == null) g.t else null, isRow, grid) { start, focused ->
                             app.touch(focused) { app.guide = g.copy(z = "grid", r = i, t = start ?: g.t) }
                         }
                     }
                 }
-            }
-        }
-
-        Column(Modifier.width(340.dp).fillMaxHeight().panel().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (focused != null && cell != null) {
-                Box(Modifier.fillMaxWidth().height(172.dp).clip(RoundedCornerShape(14.dp)).art(hueOf(focused.name)), contentAlignment = Alignment.Center) {
-                    Logo(focused.logo, focused.name, 84, 18, focused = false, textSize = 26)
-                }
-                Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val p = cell.prog
-                    Tx("${focused.num} · ${focused.name}", 16, color = text(.85f))
-                    Tx(if (cell.none) focused.name else p.title, 24, 800, maxLines = 3, lineHeight = 1.15f)
-                    if (!cell.none) {
-                        Tx("${formatTime(p.start)} – ${formatTime(p.end)}", 16, color = text(.85f))
-                        Tx(
-                            when {
-                                p.start <= app.now && p.end > app.now -> "On now · ${minutesLabel(p.end - app.now)} left"
-                                p.start > app.now -> "Starts in ${minutesLabel(p.start - app.now)}"
-                                else -> "Earlier today"
-                            }, 16, 700,
-                        )
-                        if (!p.desc.isNullOrBlank()) Tx(p.desc, 15, color = text(.8f), maxLines = 5, lineHeight = 1.45f, modifier = Modifier.padding(top = 4.dp))
-                    } else {
-                        Tx(p.title, 16, color = text(.85f))
-                    }
+                // The line of "now", once, down the whole grid.
+                if (nowX in 0f..1f && rows.isNotEmpty()) {
+                    Box(Modifier.offset(x = (CHANNEL_COLUMN + grid * nowX - 1).dp).width(2.dp).fillMaxHeight().drawBehind { drawRect(accent.value) })
                 }
             }
-            Spacer(Modifier.weight(1f))
-            Row(Modifier.fillMaxWidth().tap { if (g.z == "grid") app.key(Key.Ok) }.round(999, white(.12f)).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                KeyTag("OK")
-                Tx("Watch channel", 17, 800)
-            }
-            Tx("◀ on the first programme opens folders", 15, color = text(.8f), modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
         }
     }
 
     if (rows.isEmpty()) {
-        Tx("No channels in this folder. Press ◀ to pick another.", 18, color = text(.88f), modifier = Modifier.padding(start = 240.dp, top = 140.dp))
+        Tx("No channels in this folder. Press ◀ to pick another.", 18, color = text(.88f), modifier = Modifier.padding(start = 280.dp, top = 330.dp))
     }
     AnimatedVisibility(g.z == "folders", enter = slideInHorizontally(tween(220)) { -it / 2 } + fadeIn(tween(160)), exit = slideOutHorizontally(tween(180)) { -it / 2 } + fadeOut(tween(140))) {
         Column(
-            // Glass over the live picture; with nothing playing behind, solid, or the guide's lines would show through it.
-            Modifier.padding(20.dp).width(300.dp).fillMaxHeight().tap { }
-                .then(if (app.player.status == PlayStatus.Idle) Modifier.solidPanel(22) else Modifier.panel(22, T.Surface, white(.18f))).padding(10.dp),
+            // Solid, or the guide's lines would show through it.
+            Modifier.padding(20.dp).width(300.dp).fillMaxHeight().tap { }.solidPanel(22).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Tx("Guide folder", 19, 800, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp))
@@ -420,40 +473,41 @@ fun GuideScreen(app: AppState) {
 private fun GuideRow(app: AppState, x: Channel, win: Long, focusTime: Long?, isRow: Boolean, grid: Int, onTap: (start: Long?, focused: Boolean) -> Unit) {
     val cells = app.guideCells(x, win)
     val focusIndex = if (focusTime != null) app.focusedCell(cells, focusTime, win) else -1
-    Column {
-        Row(Modifier.fillMaxWidth().height(55.dp)) {
-            Row(
-                Modifier.width(CHANNEL_COLUMN.dp).fillMaxHeight().tap { onTap(null, focusTime != null) }.background(animateColorAsState(if (isRow) white(.12f) else Color.Transparent, tween(FOCUS_MS), label = "row").value).padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Tx(x.num.toString(), 16, color = text(.75f), modifier = Modifier.width(40.dp))
-                Tx(x.name, 17, 700, modifier = Modifier.weight(1f))
+    val (name, quality) = remember(x.name) { nameAndQuality(x.name) }
+    Row(Modifier.fillMaxWidth().height(GUIDE_ROW.dp)) {
+        Row(
+            Modifier.width(CHANNEL_COLUMN.dp).fillMaxHeight().padding(start = 4.dp, top = 3.dp, bottom = 3.dp, end = 3.dp).tap { onTap(null, focusTime != null) }
+                .round(12, animateColorAsState(if (isRow) white(.13f) else Color.Transparent, tween(FOCUS_MS), label = "row").value).padding(start = 10.dp, end = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Tx(x.num.toString(), 15, 600, text(.7f), Modifier.width(34.dp), align = TextAlign.End)
+            Logo(x.logo, x.name, 38, 10, focused = false)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Tx(name, 16, 700)
+                if (quality != null) Box(Modifier.round(5, white(.14f)).padding(horizontal = 6.dp, vertical = 1.dp)) { Tx(quality, 12, 800, text(.9f), spacing = .04f) }
             }
-            Box(Modifier.width(grid.dp).fillMaxHeight()) {
-                cells.forEachIndexed { j, cell ->
-                    val p = cell.prog
-                    val a = maxOf(p.start, win)
-                    val b = minOf(p.end, win + GUIDE_WINDOW)
-                    val airing = !cell.none && p.start <= app.now && p.end > app.now
-                    val f = j == focusIndex
-                    Row(
-                        Modifier.offset(x = (grid * (a - win).toFloat() / GUIDE_WINDOW).dp)
-                            .width((grid * (b - a).toFloat() / GUIDE_WINDOW).dp).fillMaxHeight()
-                            .tap { onTap(maxOf(p.start, win), f) }
-                            .background(fill(f, if (airing) white(.15f) else white(.04f))),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.width(1.dp).fillMaxHeight().background(white(.1f)))
-                        Tx(
-                            p.title, 17, if (airing || f) 800 else 600,
-                            onFill(f, if (cell.none) text(.6f) else T.Text),
-                            Modifier.padding(horizontal = 12.dp),
-                        )
-                    }
+        }
+        Box(Modifier.width(grid.dp).fillMaxHeight()) {
+            cells.forEachIndexed { j, cell ->
+                val p = cell.prog
+                val a = maxOf(p.start, win)
+                val b = minOf(p.end, win + GUIDE_WINDOW)
+                val airing = !cell.none && p.start <= app.now && p.end > app.now
+                val f = j == focusIndex
+                val width = grid * (b - a).toFloat() / GUIDE_WINDOW
+                Column(
+                    Modifier.offset(x = (grid * (a - win).toFloat() / GUIDE_WINDOW).dp)
+                        .width(width.dp).fillMaxHeight().padding(horizontal = 1.5.dp, vertical = 3.dp)
+                        .tap { onTap(maxOf(p.start, win), f) }
+                        .round(10, fill(f, if (airing) white(.17f) else white(.06f)))
+                        .padding(horizontal = 11.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                ) {
+                    Tx(p.title, 16, if (airing || f) 800 else 600, onFill(f, if (cell.none) text(.6f) else T.Text))
+                    // A sliver of a programme has room for its name only.
+                    if (!cell.none && width >= 96) Tx("${formatTime(p.start)} – ${formatTime(p.end)}", 13, 500, onFill(f, text(.72f)))
                 }
-                val nowX = (app.now - win).toFloat() / GUIDE_WINDOW
-                if (nowX in 0f..1f) Box(Modifier.offset(x = (grid * nowX).dp).width(2.dp).fillMaxHeight().background(Color.White))
             }
         }
     }
