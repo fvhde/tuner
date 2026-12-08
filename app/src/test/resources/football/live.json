@@ -1,0 +1,1067 @@
+{
+ "get": "fixtures",
+ "parameters": {
+  "live": "all"
+ },
+ "errors": [],
+ "results": 7,
+ "paging": {
+  "current": 1,
+  "total": 1
+ },
+ "response": [
+  {
+   "fixture": {
+    "id": 1575562,
+    "referee": "Luis Miguel Branco Godinho",
+    "timezone": "UTC",
+    "date": "2026-12-04T20:15:00+00:00",
+    "timestamp": 1796415300,
+    "periods": {
+     "first": null,
+     "second": null
+    },
+    "venue": {
+     "id": 1293,
+     "name": "Estádio José Alvalade",
+     "city": "Lisbon"
+    },
+    "status": {
+     "long": "First Half",
+     "short": "1H",
+     "elapsed": 41,
+     "extra": null
+    }
+   },
+   "league": {
+    "id": 94,
+    "name": "Primeira Liga",
+    "country": "Portugal",
+    "logo": "https://media.api-sports.io/football/leagues/94.png",
+    "flag": "https://media.api-sports.io/flags/pt.svg",
+    "season": 2026,
+    "round": "Regular Season - 13",
+    "standings": true
+   },
+   "teams": {
+    "home": {
+     "id": 228,
+     "name": "Sporting CP",
+     "logo": "https://media.api-sports.io/football/teams/228.png",
+     "winner": null
+    },
+    "away": {
+     "id": 214,
+     "name": "Maritimo",
+     "logo": "https://media.api-sports.io/football/teams/214.png",
+     "winner": null
+    }
+   },
+   "goals": {
+    "home": 1,
+    "away": 1
+   },
+   "score": {
+    "halftime": {
+     "home": 1,
+     "away": 1
+    },
+    "fulltime": {
+     "home": null,
+     "away": null
+    },
+    "extratime": {
+     "home": null,
+     "away": null
+    },
+    "penalty": {
+     "home": null,
+     "away": null
+    }
+   },
+   "events": [
+    {
+     "time": {
+      "elapsed": 21,
+      "extra": null
+     },
+     "team": {
+      "id": 228,
+      "name": "Sporting CP",
+      "logo": "https://media.api-sports.io/football/teams/228.png"
+     },
+     "player": {
+      "id": 404574,
+      "name": "Luís Guilherme"
+     },
+     "assist": {
+      "id": 286084,
+      "name": "Sergi Altimira"
+     },
+     "type": "Goal",
+     "detail": "Normal Goal",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 35,
+      "extra": null
+     },
+     "team": {
+      "id": 214,
+      "name": "Maritimo",
+      "logo": "https://media.api-sports.io/football/teams/214.png"
+     },
+     "player": {
+      "id": 341700,
+      "name": "Iván Fresneda"
+     },
+     "assist": {
+      "id": null,
+      "name": null
+     },
+     "type": "Goal",
+     "detail": "Own Goal",
+     "comments": null
+    }
+   ]
+  },
+  {
+   "fixture": {
+    "id": 1550218,
+    "referee": "Matteo Marcenaro",
+    "timezone": "UTC",
+    "date": "2026-12-04T19:45:00+00:00",
+    "timestamp": 1796413500,
+    "periods": {
+     "first": null,
+     "second": null
+    },
+    "venue": {
+     "id": 881,
+     "name": "Stadio Renato Dall'Ara",
+     "city": "Bologna"
+    },
+    "status": {
+     "long": "Second Half",
+     "short": "2H",
+     "elapsed": 55,
+     "extra": null
+    }
+   },
+   "league": {
+    "id": 135,
+    "name": "Serie A",
+    "country": "Italy",
+    "logo": "https://media.api-sports.io/football/leagues/135.png",
+    "flag": "https://media.api-sports.io/flags/it.svg",
+    "season": 2026,
+    "round": "Regular Season - 14",
+    "standings": true
+   },
+   "teams": {
+    "home": {
+     "id": 500,
+     "name": "Bologna",
+     "logo": "https://media.api-sports.io/football/teams/500.png",
+     "winner": true
+    },
+    "away": {
+     "id": 497,
+     "name": "AS Roma",
+     "logo": "https://media.api-sports.io/football/teams/497.png",
+     "winner": false
+    }
+   },
+   "goals": {
+    "home": 1,
+    "away": 0
+   },
+   "score": {
+    "halftime": {
+     "home": 1,
+     "away": 0
+    },
+    "fulltime": {
+     "home": null,
+     "away": null
+    },
+    "extratime": {
+     "home": null,
+     "away": null
+    },
+    "penalty": {
+     "home": null,
+     "away": null
+    }
+   },
+   "events": [
+    {
+     "time": {
+      "elapsed": 14,
+      "extra": null
+     },
+     "team": {
+      "id": 497,
+      "name": "AS Roma",
+      "logo": "https://media.api-sports.io/football/teams/497.png"
+     },
+     "player": {
+      "id": 349001,
+      "name": "Wesley Vinícius França Lima"
+     },
+     "assist": {
+      "id": 598615,
+      "name": "Emanuele Lulli"
+     },
+     "type": "subst",
+     "detail": "Substitution 1",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 30,
+      "extra": null
+     },
+     "team": {
+      "id": 500,
+      "name": "Bologna",
+      "logo": "https://media.api-sports.io/football/teams/500.png"
+     },
+     "player": {
+      "id": 295223,
+      "name": "Rahim Alhassane"
+     },
+     "assist": {
+      "id": 134,
+      "name": "Juan Miranda"
+     },
+     "type": "subst",
+     "detail": "Substitution 1",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 44,
+      "extra": null
+     },
+     "team": {
+      "id": 500,
+      "name": "Bologna",
+      "logo": "https://media.api-sports.io/football/teams/500.png"
+     },
+     "player": {
+      "id": 31273,
+      "name": "Tommaso Pobega"
+     },
+     "assist": {
+      "id": null,
+      "name": null
+     },
+     "type": "Goal",
+     "detail": "Normal Goal",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 45,
+      "extra": null
+     },
+     "team": {
+      "id": 497,
+      "name": "AS Roma",
+      "logo": "https://media.api-sports.io/football/teams/497.png"
+     },
+     "player": {
+      "id": 404097,
+      "name": "Rodrigo Mora"
+     },
+     "assist": {
+      "id": 323936,
+      "name": "Matias Soule"
+     },
+     "type": "subst",
+     "detail": "Substitution 2",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 45,
+      "extra": null
+     },
+     "team": {
+      "id": 497,
+      "name": "AS Roma",
+      "logo": "https://media.api-sports.io/football/teams/497.png"
+     },
+     "player": {
+      "id": 311067,
+      "name": "Santiago Thomas Castro"
+     },
+     "assist": {
+      "id": 249,
+      "name": "Donyell Malen"
+     },
+     "type": "subst",
+     "detail": "Substitution 3",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 45,
+      "extra": null
+     },
+     "team": {
+      "id": 500,
+      "name": "Bologna",
+      "logo": "https://media.api-sports.io/football/teams/500.png"
+     },
+     "player": {
+      "id": 204043,
+      "name": "Arthur Theate"
+     },
+     "assist": {
+      "id": 39254,
+      "name": "Torbjørn Heggem"
+     },
+     "type": "subst",
+     "detail": "Substitution 2",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 47,
+      "extra": null
+     },
+     "team": {
+      "id": 497,
+      "name": "AS Roma",
+      "logo": "https://media.api-sports.io/football/teams/497.png"
+     },
+     "player": {
+      "id": 6,
+      "name": "Leonardo Balerdi"
+     },
+     "assist": {
+      "id": null,
+      "name": null
+     },
+     "type": "Card",
+     "detail": "Yellow Card",
+     "comments": "Foul"
+    },
+    {
+     "time": {
+      "elapsed": 50,
+      "extra": null
+     },
+     "team": {
+      "id": 497,
+      "name": "AS Roma",
+      "logo": "https://media.api-sports.io/football/teams/497.png"
+     },
+     "player": {
+      "id": 30432,
+      "name": "Marten de Roon"
+     },
+     "assist": {
+      "id": null,
+      "name": null
+     },
+     "type": "Card",
+     "detail": "Yellow Card",
+     "comments": "Foul"
+    },
+    {
+     "time": {
+      "elapsed": 53,
+      "extra": null
+     },
+     "team": {
+      "id": 497,
+      "name": "AS Roma",
+      "logo": "https://media.api-sports.io/football/teams/497.png"
+     },
+     "player": {
+      "id": 249,
+      "name": "Donyell Malen"
+     },
+     "assist": {
+      "id": null,
+      "name": null
+     },
+     "type": "Goal",
+     "detail": "Missed Penalty",
+     "comments": null
+    }
+   ]
+  },
+  {
+   "fixture": {
+    "id": 1552844,
+    "referee": "Mathieu Vernice",
+    "timezone": "UTC",
+    "date": "2026-12-04T19:45:00+00:00",
+    "timestamp": 1796413500,
+    "periods": {
+     "first": null,
+     "second": null
+    },
+    "venue": {
+     "id": 682,
+     "name": "Stadium Municipal",
+     "city": "Toulouse"
+    },
+    "status": {
+     "long": "Second Half",
+     "short": "2H",
+     "elapsed": 55,
+     "extra": null
+    }
+   },
+   "league": {
+    "id": 61,
+    "name": "Ligue 1",
+    "country": "France",
+    "logo": "https://media.api-sports.io/football/leagues/61.png",
+    "flag": "https://media.api-sports.io/flags/fr.svg",
+    "season": 2026,
+    "round": "Regular Season - 13",
+    "standings": true
+   },
+   "teams": {
+    "home": {
+     "id": 96,
+     "name": "Toulouse",
+     "logo": "https://media.api-sports.io/football/teams/96.png",
+     "winner": false
+    },
+    "away": {
+     "id": 85,
+     "name": "Paris Saint Germain",
+     "logo": "https://media.api-sports.io/football/teams/85.png",
+     "winner": true
+    }
+   },
+   "goals": {
+    "home": 0,
+    "away": 2
+   },
+   "score": {
+    "halftime": {
+     "home": 0,
+     "away": 2
+    },
+    "fulltime": {
+     "home": null,
+     "away": null
+    },
+    "extratime": {
+     "home": null,
+     "away": null
+    },
+    "penalty": {
+     "home": null,
+     "away": null
+    }
+   },
+   "events": [
+    {
+     "time": {
+      "elapsed": 15,
+      "extra": null
+     },
+     "team": {
+      "id": 85,
+      "name": "Paris Saint Germain",
+      "logo": "https://media.api-sports.io/football/teams/85.png"
+     },
+     "player": {
+      "id": 50735,
+      "name": "Mark McKenzie"
+     },
+     "assist": {
+      "id": null,
+      "name": null
+     },
+     "type": "Goal",
+     "detail": "Own Goal",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 30,
+      "extra": null
+     },
+     "team": {
+      "id": 85,
+      "name": "Paris Saint Germain",
+      "logo": "https://media.api-sports.io/football/teams/85.png"
+     },
+     "player": {
+      "id": 931,
+      "name": "Ferrán Torres"
+     },
+     "assist": {
+      "id": 263482,
+      "name": "Nuno Mendes"
+     },
+     "type": "Goal",
+     "detail": "Normal Goal",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 45,
+      "extra": 2
+     },
+     "team": {
+      "id": 96,
+      "name": "Toulouse",
+      "logo": "https://media.api-sports.io/football/teams/96.png"
+     },
+     "player": {
+      "id": 416901,
+      "name": "Niko Sigur"
+     },
+     "assist": {
+      "id": null,
+      "name": null
+     },
+     "type": "Card",
+     "detail": "Yellow Card",
+     "comments": "Foul"
+    }
+   ]
+  },
+  {
+   "fixture": {
+    "id": 1575239,
+    "referee": "Christian Dingert",
+    "timezone": "UTC",
+    "date": "2026-12-04T19:30:00+00:00",
+    "timestamp": 1796412600,
+    "periods": {
+     "first": null,
+     "second": null
+    },
+    "venue": {
+     "id": 700,
+     "name": "Allianz Arena",
+     "city": "Munich"
+    },
+    "status": {
+     "long": "Second Half",
+     "short": "2H",
+     "elapsed": 69,
+     "extra": null
+    }
+   },
+   "league": {
+    "id": 78,
+    "name": "Bundesliga",
+    "country": "Germany",
+    "logo": "https://media.api-sports.io/football/leagues/78.png",
+    "flag": "https://media.api-sports.io/flags/de.svg",
+    "season": 2026,
+    "round": "Regular Season - 12",
+    "standings": true
+   },
+   "teams": {
+    "home": {
+     "id": 157,
+     "name": "Bayern München",
+     "logo": "https://media.api-sports.io/football/teams/157.png",
+     "winner": true
+    },
+    "away": {
+     "id": 185,
+     "name": "SC Paderborn 07",
+     "logo": "https://media.api-sports.io/football/teams/185.png",
+     "winner": false
+    }
+   },
+   "goals": {
+    "home": 1,
+    "away": 0
+   },
+   "score": {
+    "halftime": {
+     "home": 1,
+     "away": 0
+    },
+    "fulltime": {
+     "home": null,
+     "away": null
+    },
+    "extratime": {
+     "home": null,
+     "away": null
+    },
+    "penalty": {
+     "home": null,
+     "away": null
+    }
+   },
+   "events": [
+    {
+     "time": {
+      "elapsed": 11,
+      "extra": null
+     },
+     "team": {
+      "id": 157,
+      "name": "Bayern München",
+      "logo": "https://media.api-sports.io/football/teams/157.png"
+     },
+     "player": {
+      "id": 19617,
+      "name": "Michael Olise"
+     },
+     "assist": {
+      "id": 494131,
+      "name": "Lennart Karl"
+     },
+     "type": "Goal",
+     "detail": "Normal Goal",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 59,
+      "extra": null
+     },
+     "team": {
+      "id": 157,
+      "name": "Bayern München",
+      "logo": "https://media.api-sports.io/football/teams/157.png"
+     },
+     "player": {
+      "id": 494131,
+      "name": "Lennart Karl"
+     },
+     "assist": {
+      "id": 2489,
+      "name": "Luis Díaz"
+     },
+     "type": "subst",
+     "detail": "Substitution 1",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 59,
+      "extra": null
+     },
+     "team": {
+      "id": 185,
+      "name": "SC Paderborn 07",
+      "logo": "https://media.api-sports.io/football/teams/185.png"
+     },
+     "player": {
+      "id": 328235,
+      "name": "Stefano Marino"
+     },
+     "assist": {
+      "id": 26343,
+      "name": "Steffen Tigges"
+     },
+     "type": "subst",
+     "detail": "Substitution 1",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 59,
+      "extra": null
+     },
+     "team": {
+      "id": 185,
+      "name": "SC Paderborn 07",
+      "logo": "https://media.api-sports.io/football/teams/185.png"
+     },
+     "player": {
+      "id": 380512,
+      "name": "Ruben Müller"
+     },
+     "assist": {
+      "id": 342268,
+      "name": "Laurin Ulrich"
+     },
+     "type": "subst",
+     "detail": "Substitution 2",
+     "comments": null
+    }
+   ]
+  },
+  {
+   "fixture": {
+    "id": 1570473,
+    "referee": "Alejandro Hernandez",
+    "timezone": "UTC",
+    "date": "2026-12-04T20:00:00+00:00",
+    "timestamp": 1796414400,
+    "periods": {
+     "first": null,
+     "second": null
+    },
+    "venue": {
+     "id": 1470,
+     "name": "Estadio de Mendizorroza",
+     "city": "Victoria-Gasteiz"
+    },
+    "status": {
+     "long": "Halftime",
+     "short": "HT",
+     "elapsed": 45,
+     "extra": null
+    }
+   },
+   "league": {
+    "id": 140,
+    "name": "La Liga",
+    "country": "Spain",
+    "logo": "https://media.api-sports.io/football/leagues/140.png",
+    "flag": "https://media.api-sports.io/flags/es.svg",
+    "season": 2026,
+    "round": "Regular Season - 15",
+    "standings": true
+   },
+   "teams": {
+    "home": {
+     "id": 542,
+     "name": "Alaves",
+     "logo": "https://media.api-sports.io/football/teams/542.png",
+     "winner": null
+    },
+    "away": {
+     "id": 540,
+     "name": "Espanyol",
+     "logo": "https://media.api-sports.io/football/teams/540.png",
+     "winner": null
+    }
+   },
+   "goals": {
+    "home": 1,
+    "away": 1
+   },
+   "score": {
+    "halftime": {
+     "home": 1,
+     "away": 1
+    },
+    "fulltime": {
+     "home": null,
+     "away": null
+    },
+    "extratime": {
+     "home": null,
+     "away": null
+    },
+    "penalty": {
+     "home": null,
+     "away": null
+    }
+   },
+   "events": [
+    {
+     "time": {
+      "elapsed": 9,
+      "extra": null
+     },
+     "team": {
+      "id": 542,
+      "name": "Alaves",
+      "logo": "https://media.api-sports.io/football/teams/542.png"
+     },
+     "player": {
+      "id": 331369,
+      "name": "Angel Pérez Hidalgo"
+     },
+     "assist": {
+      "id": null,
+      "name": null
+     },
+     "type": "Var",
+     "detail": "Penalty confirmed",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 11,
+      "extra": null
+     },
+     "team": {
+      "id": 542,
+      "name": "Alaves",
+      "logo": "https://media.api-sports.io/football/teams/542.png"
+     },
+     "player": {
+      "id": 608,
+      "name": "Lucas Boyé"
+     },
+     "assist": {
+      "id": null,
+      "name": null
+     },
+     "type": "Goal",
+     "detail": "Penalty",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 20,
+      "extra": null
+     },
+     "team": {
+      "id": 542,
+      "name": "Alaves",
+      "logo": "https://media.api-sports.io/football/teams/542.png"
+     },
+     "player": {
+      "id": 608,
+      "name": "Lucas Boyé"
+     },
+     "assist": {
+      "id": 760,
+      "name": "Mariano Díaz"
+     },
+     "type": "subst",
+     "detail": "Substitution 1",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 33,
+      "extra": null
+     },
+     "team": {
+      "id": 540,
+      "name": "Espanyol",
+      "logo": "https://media.api-sports.io/football/teams/540.png"
+     },
+     "player": {
+      "id": 415089,
+      "name": "Gabriel Moscardo"
+     },
+     "assist": {
+      "id": 127426,
+      "name": "Pol Lozano"
+     },
+     "type": "subst",
+     "detail": "Substitution 1",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 43,
+      "extra": null
+     },
+     "team": {
+      "id": 540,
+      "name": "Espanyol",
+      "logo": "https://media.api-sports.io/football/teams/540.png"
+     },
+     "player": {
+      "id": 282054,
+      "name": "Clemens Riedel"
+     },
+     "assist": {
+      "id": 47398,
+      "name": "Pere Milla"
+     },
+     "type": "Goal",
+     "detail": "Normal Goal",
+     "comments": null
+    },
+    {
+     "time": {
+      "elapsed": 45,
+      "extra": 2
+     },
+     "team": {
+      "id": 540,
+      "name": "Espanyol",
+      "logo": "https://media.api-sports.io/football/teams/540.png"
+     },
+     "player": {
+      "id": 312990,
+      "name": "Roberto Fernández Jaén"
+     },
+     "assist": {
+      "id": null,
+      "name": null
+     },
+     "type": "Var",
+     "detail": "Goal cancelled",
+     "comments": null
+    }
+   ]
+  },
+  {
+   "fixture": {
+    "id": 1616191,
+    "referee": null,
+    "timezone": "UTC",
+    "date": "2026-12-04T20:30:00+00:00",
+    "timestamp": 1796416200,
+    "periods": {
+     "first": 1796416200,
+     "second": null
+    },
+    "venue": {
+     "id": null,
+     "name": null,
+     "city": null
+    },
+    "status": {
+     "long": "First Half",
+     "short": "1H",
+     "elapsed": 28,
+     "extra": null
+    }
+   },
+   "league": {
+    "id": 450,
+    "name": "Tercera División RFEF - Group 12",
+    "country": "Spain",
+    "logo": "https://media.api-sports.io/football/leagues/450.png",
+    "flag": "https://media.api-sports.io/flags/es.svg",
+    "season": 2026,
+    "round": "Group 12 - 14",
+    "standings": true
+   },
+   "teams": {
+    "home": {
+     "id": 27623,
+     "name": "San Miguel",
+     "logo": "https://media.api-sports.io/football/teams/27623.png",
+     "winner": true
+    },
+    "away": {
+     "id": 20375,
+     "name": "Real Unión de Tenerife",
+     "logo": "https://media.api-sports.io/football/teams/20375.png",
+     "winner": false
+    }
+   },
+   "goals": {
+    "home": 1,
+    "away": 0
+   },
+   "score": {
+    "halftime": {
+     "home": 1,
+     "away": 0
+    },
+    "fulltime": {
+     "home": null,
+     "away": null
+    },
+    "extratime": {
+     "home": null,
+     "away": null
+    },
+    "penalty": {
+     "home": null,
+     "away": null
+    }
+   },
+   "events": [
+    {
+     "time": {
+      "elapsed": 11,
+      "extra": null
+     },
+     "team": {
+      "id": 27623,
+      "name": "San Miguel",
+      "logo": "https://media.api-sports.io/football/teams/27623.png"
+     },
+     "player": {
+      "id": null,
+      "name": null
+     },
+     "assist": {
+      "id": null,
+      "name": null
+     },
+     "type": "Goal",
+     "detail": "Normal Goal",
+     "comments": null
+    }
+   ]
+  },
+  {
+   "fixture": {
+    "id": 1632077,
+    "referee": null,
+    "timezone": "UTC",
+    "date": "2026-12-04T20:30:00+00:00",
+    "timestamp": 1796416200,
+    "periods": {
+     "first": null,
+     "second": null
+    },
+    "venue": {
+     "id": null,
+     "name": "Estadio Manuel Ferreira",
+     "city": "Asunción"
+    },
+    "status": {
+     "long": "First Half",
+     "short": "1H",
+     "elapsed": 28,
+     "extra": null
+    }
+   },
+   "league": {
+    "id": 252,
+    "name": "Division Profesional - Clausura",
+    "country": "Paraguay",
+    "logo": "https://media.api-sports.io/football/leagues/252.png",
+    "flag": "https://media.api-sports.io/flags/py.svg",
+    "season": 2026,
+    "round": "Clausura - 22",
+    "standings": true
+   },
+   "teams": {
+    "home": {
+     "id": 1182,
+     "name": "Olimpia",
+     "logo": "https://media.api-sports.io/football/teams/1182.png",
+     "winner": null
+    },
+    "away": {
+     "id": 2125,
+     "name": "Club Sp. San Lorenzo",
+     "logo": "https://media.api-sports.io/football/teams/2125.png",
+     "winner": null
+    }
+   },
+   "goals": {
+    "home": 0,
+    "away": 0
+   },
+   "score": {
+    "halftime": {
+     "home": 0,
+     "away": 0
+    },
+    "fulltime": {
+     "home": null,
+     "away": null
+    },
+    "extratime": {
+     "home": null,
+     "away": null
+    },
+    "penalty": {
+     "home": null,
+     "away": null
+    }
+   },
+   "events": []
+  }
+ ]
+}

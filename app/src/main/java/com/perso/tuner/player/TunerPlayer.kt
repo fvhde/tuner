@@ -1,0 +1,590 @@
+package com.perso.tuner.player
+
+import android.content.Context
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import com.perso.tuner.data.USER_AGENT
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+sealed interface PlayStatus {
+    data object Idle : PlayStatus
+
+    /** Opening, buffering or reconnecting: something is being done about it. */
+    data object Loading : PlayStatus
+    data object Playing : PlayStatus
+
+    /**
+     * It has been failing for long enough to tell the viewer. [detail] is what the provider or the decoder
+     * said, null when nothing ever arrived. The player keeps trying in the background all the same.
+     */
+    data class Failed(val detail: String?) : PlayStatus
+}
+
+/** When subtitles are switched on without being asked. */
+enum class SubtitleMode { Auto, Always, Off }
+
+/**
+ * ExoPlayer set up for IPTV, and made stubborn.
+ *
+ * A provider's stream fails in many small ways: the connection drops, the server goes quiet without
+ * closing, the picture freezes while the player believes it is playing, a movie's link is cut halfway.
+ * None of these should end a programme. So every one of them leads to the same place, [trouble], which
+ * reconnects with a growing pause between attempts and never gives up; only how long it has been failing
+ * decides whether the viewer is shown "Reconnecting…" or the error card.
+ */
+@OptIn(UnstableApi::class)
+class TunerPlayer(context: Context, http: OkHttpClient, private val scope: CoroutineScope) {
+    var status by mutableStateOf<PlayStatus>(PlayStatus.Idle)
+        private set
+    var paused by mutableStateOf(false)
+        private set
+
+    /** True while a stream that was playing is being brought back (as opposed to opened for the first time). */
+    var recovering by mutableStateOf(false)
+        private set
+
+    /** Width / height of the picture, 0 until known. */
+    var aspect by mutableFloatStateOf(0f)
+        private set
+    var videoHeight by mutableIntStateOf(0)
+        private set
+    var audioLabel by mutableStateOf<String?>(null)
+        private set
+    var audioCount by mutableIntStateOf(0)
+        private set
+    var subtitleLabel by mutableStateOf<String?>(null)
+        private set
+    var subtitleCount by mutableIntStateOf(0)
+        private set
+
+    /** What the subtitle track wants on screen right now: text or pictures, drawn by the subtitle view. */
+    var cues by mutableStateOf(emptyList<Cue>())
+        private set
+
+    /** Position and length of a movie or episode, refreshed by [tick]; zero for live TV. */
+    var position by mutableStateOf(0L)
+        private set
+    var duration by mutableStateOf(0L)
+        private set
+
+    /** Called when a movie or episode really reaches its end. */
+    var onEnded: (() -> Unit)? = null
+
+    /** Two-letter language to prefer for the sound, and when to show subtitles. Applied to the next thing played. */
+    var audioLanguage: String = Locale.getDefault().language
+    var subtitleMode: SubtitleMode = SubtitleMode.Auto
+
+    private var live = true
+    private var urls = emptyList<String>()
+    private var urlIndex = 0
+    private var forceHls = false
+    private var fresh = true
+    private var resumeAt = 0L
+
+    private var failures = 0
+    private var failingSince = 0L
+    private var everPlayed = false
+    private var lastError: String? = null
+    private var subtitlesChosen = false
+    private val badAudio = HashSet<String>()
+
+    private var openTimer: Job? = null
+    private var retry: Job? = null
+    private var monitor: Job? = null
+    private var bufferingSince = 0L
+    private var lastMove = 0L
+    private var lastPosition = -1L
+
+    val exo: ExoPlayer = run {
+        // A stalled stream should become an error quickly, so that it can be reconnected.
+        val client = http.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
+        val dataSource = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(client).setUserAgent(USER_AGENT))
+        val extractors = DefaultExtractorsFactory()
+            .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
+            .setConstantBitrateSeekingEnabled(true)
+        // Platform decoders first; the bundled FFmpeg audio decoder takes what the TV can't (DTS, TrueHD…),
+        // and another decoder is tried when the first one refuses a stream.
+        val renderers = DefaultRenderersFactory(context)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true)
+        // Start fast (1.5 s of picture in hand), but after a stall wait for 5 s before resuming: a stream
+        // that hiccups once usually hiccups again, and a cushion turns the next ones into nothing.
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(30_000, 60_000, 1_500, 5_000)
+            .setTargetBufferBytes(96 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .build()
+        ExoPlayer.Builder(context, renderers)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource, extractors).setLoadErrorHandlingPolicy(Patience()))
+            .setLoadControl(loadControl)
+            .build().apply {
+                setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+                // A TV has no headphones to unplug; and keep the processor and Wi-Fi awake while something plays.
+                setHandleAudioBecomingNoisy(false)
+                setWakeMode(C.WAKE_MODE_NETWORK)
+                addListener(Listener())
+            }
+    }
+
+    val currentUrl get() = urls.firstOrNull()
+
+    /**
+     * [streamUrl] is played; for live TV [alternate] is the same channel in the other container format,
+     * tried by itself when the first keeps failing. On-demand streams start at [startAt] and report their end.
+     */
+    fun play(streamUrl: String, live: Boolean = true, startAt: Long = 0, alternate: String? = null) {
+        cancelJobs()
+        this.live = live
+        urls = listOfNotNull(streamUrl, alternate?.takeIf { it != streamUrl })
+        urlIndex = 0
+        forceHls = false
+        fresh = true
+        resumeAt = startAt
+        position = startAt
+        duration = 0
+        failures = 0
+        everPlayed = false
+        lastError = null
+        subtitlesChosen = false
+        badAudio.clear()
+        paused = false
+        recovering = false
+        cues = emptyList()
+        status = PlayStatus.Loading
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO).clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setPreferredAudioLanguages(*languageCodes(audioLanguage))
+            .setPreferredAudioRoleFlags(C.ROLE_FLAG_MAIN)
+            // Subtitles are chosen by hand in [chooseSubtitles], once the tracks are known.
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        open()
+        startMonitor()
+    }
+
+    /** Stops and frees the provider connection. */
+    fun stop() {
+        cancelJobs()
+        urls = emptyList()
+        exo.stop()
+        exo.clearMediaItems()
+        position = 0
+        duration = 0
+        aspect = 0f
+        videoHeight = 0
+        cues = emptyList()
+        recovering = false
+        status = PlayStatus.Idle
+    }
+
+    /** The Retry button: try again now rather than at the next automatic attempt. */
+    fun retryNow() {
+        if (urls.isEmpty()) return
+        retry?.cancel()
+        failures = 0
+        status = PlayStatus.Loading
+        open()
+    }
+
+    fun togglePause() {
+        if (urls.isEmpty() || status is PlayStatus.Failed) return
+        paused = !paused
+        exo.playWhenReady = !paused
+        lastMove = System.currentTimeMillis()
+    }
+
+    /** Reads the playhead into observable state; the UI calls this once a second while a movie plays. */
+    fun tick() {
+        if (live || urls.isEmpty()) return
+        position = exo.currentPosition.coerceAtLeast(0)
+        duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: duration
+    }
+
+    /** Jumps to a point of the film, as a share of its length (a finger on the progress bar). */
+    fun seekToFraction(fraction: Float) {
+        if (live || urls.isEmpty() || duration <= 0) return
+        val target = (duration * fraction.coerceIn(0f, 1f)).toLong().coerceIn(0, maxOf(0, duration - 2000))
+        exo.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        exo.seekTo(target)
+        position = target
+        resumeAt = target
+        lastMove = System.currentTimeMillis()
+    }
+
+    fun seekBy(deltaMs: Long) {
+        if (live || urls.isEmpty()) return
+        val max = if (duration > 0) duration - 2000 else Long.MAX_VALUE
+        val target = (exo.currentPosition + deltaMs).coerceIn(0, maxOf(0, max))
+        // Land on a key frame in the direction of travel: instant, and never back where we were.
+        exo.setSeekParameters(if (deltaMs >= 0) SeekParameters.NEXT_SYNC else SeekParameters.PREVIOUS_SYNC)
+        exo.seekTo(target)
+        position = target
+        resumeAt = target
+        lastMove = System.currentTimeMillis()
+    }
+
+    fun setMuted(muted: Boolean) {
+        exo.volume = if (muted) 0f else 1f
+    }
+
+    fun release() {
+        cancelJobs()
+        exo.release()
+    }
+
+    private fun cancelJobs() {
+        openTimer?.cancel(); openTimer = null
+        retry?.cancel(); retry = null
+        monitor?.cancel(); monitor = null
+    }
+
+    // ---------------------------------------------------------------- opening and reopening
+
+    /** (Re)connects. Live TV always joins at the live edge; a movie carries on from where it was. */
+    private fun open() {
+        val u = urls.getOrNull(urlIndex) ?: return
+        val item = MediaItem.Builder().setUri(u).apply {
+            if (forceHls || u.substringBefore('?').endsWith(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8)
+        }.build()
+        if (!fresh && !live) resumeAt = maxOf(resumeAt, exo.currentPosition)
+        fresh = false
+        if (live) exo.setMediaItem(item) else exo.setMediaItem(item, resumeAt)
+        exo.prepare()
+        exo.playWhenReady = !paused
+        bufferingSince = 0
+        lastPosition = -1
+        // No picture and no error within the time allowed is trouble too: the server accepted and sent nothing.
+        openTimer?.cancel()
+        openTimer = scope.launch {
+            delay(if (live) OPEN_TIMEOUT else 2 * OPEN_TIMEOUT + 5000)
+            trouble(null, timedOut = true)
+        }
+    }
+
+    private fun good() {
+        openTimer?.cancel(); openTimer = null
+        if (failures > 0) Log.i(TAG, "back after $failures attempt(s)")
+        failures = 0
+        lastError = null
+        everPlayed = true
+        recovering = false
+        lastMove = System.currentTimeMillis()
+        status = PlayStatus.Playing
+    }
+
+    /**
+     * Something stopped the stream. Reconnect, sooner at first and then every few seconds, for as long as it
+     * takes. The viewer sees "Reconnecting…" over the last picture while that is brief, and the error card
+     * (with the reason) once it clearly isn't; the attempts go on behind the card and it lifts by itself.
+     */
+    private fun trouble(detail: String?, definitive: Boolean = false, timedOut: Boolean = false) {
+        if (urls.isEmpty()) return
+        openTimer?.cancel(); openTimer = null
+        val now = System.currentTimeMillis()
+        if (failures == 0) failingSince = now
+        failures++
+        if (detail != null) lastError = detail
+        Log.w(TAG, "trouble #$failures: ${detail ?: "nothing received"}")
+
+        // The same channel in the other container format often works when one of them doesn't: at once when
+        // the provider refuses this one outright, after two failed attempts otherwise.
+        val swap = live && urls.size > 1 && (definitive || failures % 2 == 0)
+        if (swap) { urlIndex = (urlIndex + 1) % urls.size; forceHls = false }
+
+        val tellViewer = when {
+            everPlayed -> now - failingSince > (if (live) 20_000 else 30_000)
+            else -> timedOut || definitive || failures >= 3
+        }
+        status = if (tellViewer) PlayStatus.Failed(lastError) else PlayStatus.Loading
+        recovering = everPlayed && !tellViewer
+
+        val pause = when {
+            swap && failures <= 2 -> 300L
+            definitive -> minOf(5_000L * failures, 20_000L) // the provider said no: asking faster only burns connections
+            else -> longArrayOf(300, 1_000, 2_000, 4_000, 6_000, 8_000)[minOf(failures - 1, 5)]
+        }
+        retry?.cancel()
+        retry = scope.launch {
+            delay(pause)
+            open()
+        }
+    }
+
+    /**
+     * Watches for the failures that raise no error: buffering that never ends, and a picture that has
+     * stopped moving while the player reports that all is well.
+     */
+    private fun startMonitor() {
+        monitor?.cancel()
+        monitor = scope.launch {
+            while (true) {
+                delay(1000)
+                if (urls.isEmpty() || paused || status is PlayStatus.Failed || retry?.isActive == true) continue
+                val now = System.currentTimeMillis()
+                when (exo.playbackState) {
+                    Player.STATE_BUFFERING -> if (everPlayed) {
+                        if (bufferingSince == 0L) bufferingSince = now
+                        if (now - bufferingSince > (if (live) 12_000 else 25_000)) { bufferingSince = 0; trouble("The stream stopped sending") }
+                    }
+                    Player.STATE_READY -> {
+                        bufferingSince = 0
+                        val p = exo.currentPosition
+                        if (p != lastPosition) { lastPosition = p; lastMove = now }
+                        // Not moving although nothing asked it to wait (another app borrowing the sound does).
+                        else if (exo.playWhenReady && exo.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE && now - lastMove > 8_000) {
+                            lastMove = now
+                            trouble("The picture froze")
+                        }
+                    }
+                    else -> bufferingSince = 0
+                }
+            }
+        }
+    }
+
+    private inner class Listener : Player.Listener {
+        override fun onRenderedFirstFrame() = good()
+
+        override fun onPlaybackStateChanged(state: Int) {
+            when (state) {
+                Player.STATE_READY -> good() // also covers radio streams, which never render a frame
+                Player.STATE_BUFFERING -> if (status is PlayStatus.Playing && !paused) {
+                    // A short wait for data. Not a failure yet; the monitor decides if it lasts.
+                    status = PlayStatus.Loading
+                    recovering = true
+                }
+                Player.STATE_ENDED -> if (urls.isNotEmpty()) {
+                    val left = duration - exo.currentPosition
+                    when {
+                        // Live TV has no end: the provider dropped the connection.
+                        live -> trouble("The provider closed the stream")
+                        // A movie that "ends" with half an hour to go was cut off, not finished.
+                        duration > 0 && left > 45_000 -> trouble("The connection was cut")
+                        else -> { cancelJobs(); onEnded?.invoke() }
+                    }
+                }
+                else -> Unit
+            }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            // Another app can take the sound away (the assistant, a call on a connected phone): show it as a pause.
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) paused = !playWhenReady
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val http = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+            val message = describe(error, http)
+            when {
+                // An address with no extension can still be an HLS playlist: try again as one.
+                !forceHls && error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> {
+                    forceHls = true
+                    open()
+                }
+                // Fell too far behind a live HLS stream: just rejoin the live edge.
+                error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
+                    exo.seekToDefaultPosition()
+                    exo.prepare()
+                }
+                // One sound track the TV can't play must not take the whole film down: use another.
+                audioFailed(error) && switchAwayFromBadAudio() -> open()
+                else -> trouble(message, definitive = http != null && http in 400..499 && http != 408 && http != 429)
+            }
+        }
+
+        override fun onVideoSizeChanged(size: VideoSize) {
+            if (size.width > 0 && size.height > 0) {
+                aspect = size.width * size.pixelWidthHeightRatio / size.height
+                videoHeight = size.height
+            }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            if (!subtitlesChosen && tracks.groups.isNotEmpty()) { subtitlesChosen = true; chooseSubtitles(tracks) }
+            refreshTracks(tracks)
+        }
+
+        override fun onCues(cueGroup: CueGroup) {
+            cues = cueGroup.cues
+        }
+    }
+
+    private fun describe(error: PlaybackException, http: Int?): String = when {
+        http == 401 || http == 403 -> "HTTP $http · The provider refused this stream"
+        http == 404 -> "HTTP 404 · The provider doesn't have this stream"
+        http == 429 || http == 458 || http == 509 -> "HTTP $http · Too many connections on this account"
+        http != null -> "HTTP $http · Provider server error"
+        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "Can't connect to the provider"
+        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "The provider took too long to answer"
+        error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "The stream is in a format Tuner can't read"
+        error.errorCode in 4000..4999 -> "This TV can't decode the stream (${error.errorCodeName.removePrefix("ERROR_CODE_")})"
+        else -> error.errorCodeName.removePrefix("ERROR_CODE_").replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
+    }
+
+    // ---------------------------------------------------------------- sound and subtitles
+
+    /** "fr" → the spellings a file may use for it. */
+    private fun languageCodes(lang: String): Array<String> = when (lang.lowercase().take(2)) {
+        "fr" -> arrayOf("fr", "fra", "fre")
+        "en" -> arrayOf("en", "eng")
+        "es" -> arrayOf("es", "spa")
+        "de" -> arrayOf("de", "deu", "ger")
+        "it" -> arrayOf("it", "ita")
+        "pt" -> arrayOf("pt", "por")
+        "ar" -> arrayOf("ar", "ara")
+        else -> arrayOf(lang)
+    }
+
+    private fun speaks(format: Format, lang: String): Boolean {
+        val l = format.language?.lowercase() ?: return false
+        return languageCodes(lang).any { l == it || l.startsWith("$it-") }
+    }
+
+    private fun groups(tracks: Tracks, type: Int) = tracks.groups.filter { it.type == type && it.isSupported }
+
+    private fun isForced(format: Format) =
+        format.selectionFlags and C.SELECTION_FLAG_FORCED != 0 || format.label?.contains("forc", ignoreCase = true) == true
+
+    /**
+     * Picks subtitles the way a viewer would. With the sound in their language: only the "forced" track,
+     * the one that translates the odd foreign line. With the sound in another language (an original
+     * version): full subtitles in their language. Files flag tracks as "default" far too freely to trust that.
+     */
+    private fun chooseSubtitles(tracks: Tracks) {
+        val text = groups(tracks, C.TRACK_TYPE_TEXT)
+        if (text.isEmpty() || subtitleMode == SubtitleMode.Off) return
+        val mine = text.filter { speaks(it.getTrackFormat(0), audioLanguage) }
+        val audio = groups(tracks, C.TRACK_TYPE_AUDIO)
+        val soundIsMine = audio.isEmpty() || audio.any { speaks(it.getTrackFormat(0), audioLanguage) } ||
+            audio.all { it.getTrackFormat(0).language.let { l -> l == null || l == "und" } }
+        val pick = when {
+            subtitleMode == SubtitleMode.Always -> mine.firstOrNull { !isForced(it.getTrackFormat(0)) } ?: mine.firstOrNull()
+            soundIsMine -> mine.firstOrNull { isForced(it.getTrackFormat(0)) }
+            else -> mine.firstOrNull { !isForced(it.getTrackFormat(0)) } ?: mine.firstOrNull()
+        } ?: return
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setOverrideForType(TrackSelectionOverride(pick.mediaTrackGroup, 0)).build()
+    }
+
+    private fun audioFailed(error: PlaybackException): Boolean {
+        val e = error as? ExoPlaybackException ?: return false
+        return e.type == ExoPlaybackException.TYPE_RENDERER && MimeTypes.isAudio(e.rendererFormat?.sampleMimeType)
+    }
+
+    private fun trackId(format: Format) = format.sampleMimeType.orEmpty() + "/" + format.id.orEmpty()
+
+    /** Selects a sound track other than the one that just failed. False when there is none left. */
+    private fun switchAwayFromBadAudio(): Boolean {
+        val audio = groups(exo.currentTracks, C.TRACK_TYPE_AUDIO)
+        val failed = audio.firstOrNull { it.isSelected } ?: return false
+        badAudio += trackId(failed.getTrackFormat(0))
+        val candidates = audio.filter { trackId(it.getTrackFormat(0)) !in badAudio }
+        val next = candidates.firstOrNull { speaks(it.getTrackFormat(0), audioLanguage) } ?: candidates.firstOrNull() ?: return false
+        Log.w(TAG, "sound track ${failed.getTrackFormat(0).sampleMimeType} can't be played, switching to ${next.getTrackFormat(0).sampleMimeType}")
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(next.mediaTrackGroup, 0)).build()
+        return true
+    }
+
+    private fun refreshTracks(tracks: Tracks) {
+        val audio = groups(tracks, C.TRACK_TYPE_AUDIO)
+        audioCount = audio.size
+        audioLabel = audio.firstOrNull { it.isSelected }?.let { label(it, sound = true) ?: if (audio.size > 1) "Audio ${audio.indexOf(it) + 1}" else null }
+        val text = groups(tracks, C.TRACK_TYPE_TEXT)
+        subtitleCount = text.size
+        subtitleLabel = text.firstOrNull { it.isSelected }?.let { label(it, sound = false) ?: "Subtitles ${text.indexOf(it) + 1}" }
+    }
+
+    /** "Français · 5.1", "English (forced)": the language (or the provider's own label) plus what tells two tracks apart. */
+    private fun label(group: Tracks.Group, sound: Boolean): String? {
+        val format = group.getTrackFormat(0)
+        val lang = format.language?.takeIf { it != "und" }?.let { Locale(it).getDisplayLanguage(Locale(it)) }?.takeIf { it.isNotBlank() }
+        val name = (lang ?: format.label?.takeIf { it.isNotBlank() })?.replaceFirstChar { it.uppercase() } ?: return null
+        val extra = when {
+            sound && format.channelCount >= 8 -> " · 7.1"
+            sound && format.channelCount >= 6 -> " · 5.1"
+            !sound && isForced(format) -> " (forced)"
+            else -> ""
+        }
+        return name + extra
+    }
+
+    /** Switches to the next audio track, wrapping around. */
+    fun cycleAudio() {
+        val audio = groups(exo.currentTracks, C.TRACK_TYPE_AUDIO)
+        if (audio.size < 2) return
+        val next = audio[(audio.indexOfFirst { it.isSelected } + 1) % audio.size]
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(next.mediaTrackGroup, 0)).build()
+    }
+
+    /** Off → first subtitle track → … → off. */
+    fun cycleSubtitles() {
+        val text = groups(exo.currentTracks, C.TRACK_TYPE_TEXT)
+        if (text.isEmpty()) return
+        val current = text.indexOfFirst { it.isSelected }
+        val params = exo.trackSelectionParameters.buildUpon()
+        if (current + 1 >= text.size) {
+            params.clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            cues = emptyList()
+        } else {
+            params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setOverrideForType(TrackSelectionOverride(text[current + 1].mediaTrackGroup, 0))
+        }
+        exo.trackSelectionParameters = params.build()
+    }
+
+    /**
+     * ExoPlayer's own quick retries are kept for network hiccups (they resume a stream without anyone
+     * noticing), but not when the provider answers "no" (403, 404, too many connections): repeating that
+     * four times a second only uses up the account's connections. Those go straight to [trouble].
+     */
+    private class Patience : DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+            val code = (info.exception as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+            return if (code != null && code in 400..499) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+        }
+    }
+
+    private companion object {
+        const val TAG = "TunerPlayer"
+        const val OPEN_TIMEOUT = 10_000L
+    }
+}

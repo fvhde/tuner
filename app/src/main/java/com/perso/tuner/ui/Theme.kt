@@ -1,0 +1,413 @@
+package com.perso.tuner.ui
+
+import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.perso.tuner.R
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.pow
+import kotlin.math.sin
+
+/**
+ * Design tokens from the handoff. Every size in the UI code is in the mock's 1280×720 units:
+ * the activity overrides the density so that the screen is always 1280 units wide.
+ */
+object T {
+    val Base = Color(0xFF0B0E14)
+    val Ink = Color(0xFF0B0E14)
+    val Text = Color(0xFFF2F4F8)
+    val Sub = Color(0xFFF2F4F8).copy(alpha = .82f)
+    val SubInk = Color(0xFF0B0E14).copy(alpha = .72f)
+
+    /** Solid panel. The frosted-glass version over live video is for a later release. */
+    val Surface = Color(0xFF1C202A)
+    val Border = Color.White.copy(alpha = .14f)
+    val Live = Color(0xFFD9473F)
+    val Warn = Color(0xFFE3A33B)
+}
+
+fun white(alpha: Float) = Color.White.copy(alpha = alpha)
+fun text(alpha: Float) = T.Text.copy(alpha = alpha)
+fun ink(alpha: Float) = T.Ink.copy(alpha = alpha)
+
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private fun manrope(weight: Int) =
+    Font(R.font.manrope, FontWeight(weight), variationSettings = FontVariation.Settings(FontVariation.weight(weight)))
+
+val Manrope = FontFamily(manrope(400), manrope(500), manrope(600), manrope(700), manrope(800))
+
+/** Foreground of the current item: text on a panel, ink on a focused (white) item. */
+val LocalFg = compositionLocalOf { T.Text }
+
+/** Secondary text colour that follows the focus inversion. */
+val LocalSub = compositionLocalOf { T.Sub }
+
+@Composable
+fun Tx(
+    text: String,
+    size: Int,
+    weight: Int = 400,
+    color: Color = LocalFg.current,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 1,
+    lineHeight: Float? = null,
+    spacing: Float = 0f,
+    align: TextAlign = TextAlign.Start,
+) {
+    BasicText(
+        text = text,
+        modifier = modifier,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        style = TextStyle(
+            color = color,
+            fontSize = size.sp,
+            fontWeight = FontWeight(weight),
+            fontFamily = Manrope,
+            lineHeight = if (lineHeight != null) (size * lineHeight).sp else TextUnit.Unspecified,
+            letterSpacing = spacing.em,
+            textAlign = align,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        ),
+    )
+}
+
+@Composable
+fun Ic(icon: ImageVector, size: Int, tint: Color = LocalFg.current, modifier: Modifier = Modifier) {
+    Image(
+        painter = rememberVectorPainter(icon),
+        contentDescription = null,
+        modifier = modifier.size(size.dp),
+        colorFilter = ColorFilter.tint(tint),
+    )
+}
+
+/** Sets the text colours for everything inside: used to flip a focused item to ink on white. */
+@Composable
+fun Tint(focused: Boolean, content: @Composable () -> Unit) {
+    // The colours fade with the white fill behind them, so a row is never white-on-white on the way.
+    val f by animateFloatAsState(if (focused) 1f else 0f, tween(FOCUS_MS), label = "tint")
+    CompositionLocalProvider(
+        LocalFg provides lerp(T.Text, T.Ink, f),
+        LocalSub provides lerp(T.Sub, T.SubInk, f),
+        content = content,
+    )
+}
+
+fun Modifier.panel(radius: Int = 22, color: Color = T.Surface, border: Color = T.Border): Modifier {
+    val shape = RoundedCornerShape(radius.dp)
+    if (color != T.Surface) return clip(shape).background(color).border(1.dp, border, shape)
+    // A pane of glass: a soft shadow around it, the light it catches along its top edge, and a rim that is brighter at the top.
+    val rim = Brush.verticalGradient(listOf(border.copy(alpha = (border.alpha * 2f).coerceAtMost(1f)), border.copy(alpha = border.alpha * .55f)))
+    return lift(radius).clip(shape).surface().border(1.dp, rim, shape)
+}
+
+/** The shadow of a glass panel: three thin rings outside its edge, so that nothing is laid under the glass itself. */
+private fun Modifier.lift(radius: Int): Modifier = composed {
+    val glass = LocalGlass.current
+    if (glass == null || !glass.on) return@composed this
+    drawBehind {
+        val w = 3.dp.toPx()
+        val corner = minOf(radius.dp.toPx(), size.minDimension / 2)
+        for (i in 0 until 3) {
+            val grow = w * (i + .5f)
+            drawRoundRect(
+                Color.Black.copy(alpha = .13f - .04f * i), Offset(-grow, -grow + 2.dp.toPx()),
+                androidx.compose.ui.geometry.Size(size.width + 2 * grow, size.height + 2 * grow),
+                androidx.compose.ui.geometry.CornerRadius(corner + grow), androidx.compose.ui.graphics.drawscope.Stroke(w),
+            )
+        }
+    }
+}
+
+/**
+ * For a backdrop: makes it as wide as the whole screen, under a phone's camera notch too, although
+ * the screen it belongs to keeps clear of the notch. On a TV there is no notch and this does nothing.
+ */
+fun Modifier.bleed(): Modifier = composed {
+    val notch = WindowInsets.displayCutout
+    layout { measurable, constraints ->
+        val left = notch.getLeft(this, layoutDirection)
+        val right = notch.getRight(this, layoutDirection)
+        val wide = constraints.maxWidth + left + right
+        val placeable = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+        layout(constraints.maxWidth, placeable.height) { placeable.place(-left, 0) }
+    }
+}
+
+/**
+ * The clock that things moving by themselves follow, in seconds, or null when Settings › Appearance ›
+ * Motion is off. Read it while drawing (or in a layer block), never while composing.
+ */
+val LocalMotion = staticCompositionLocalOf<androidx.compose.runtime.FloatState?> { null }
+
+/**
+ * A panel that must stay readable over anything, other panels included: dialogs, the match panel over the
+ * hub. Glass there would let the screen underneath show through its text.
+ */
+fun Modifier.solidPanel(radius: Int, border: Color = Color.White.copy(alpha = .18f)): Modifier =
+    background(T.Surface, RoundedCornerShape(radius.dp)).panel(radius, T.Surface, border)
+
+/** The panel material: frosted glass (see [Glass]) or, when that is switched off, the solid colour. */
+private fun Modifier.surface(): Modifier = composed {
+    val glass = LocalGlass.current
+    if (glass == null || !glass.on) return@composed background(T.Surface)
+    var at by remember { mutableStateOf(Offset.Zero) }
+    onGloballyPositioned { at = it.positionInRoot() - glass.origin }.drawBehind {
+        glass.draw(this, at)
+        // The light along the top edge.
+        val reach = minOf(64.dp.toPx(), size.height * .6f)
+        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .10f), Color.Transparent), endY = reach), size = androidx.compose.ui.geometry.Size(size.width, reach))
+    }
+}
+
+/**
+ * A rounded fill. Drawn as a shape rather than by clipping: rounded clips are costly on TV GPUs and
+ * a screen has dozens of these. Content that must be cut to the corners needs its own `clip`.
+ */
+fun Modifier.round(radius: Int, color: Color): Modifier = background(color, RoundedCornerShape(radius.dp))
+
+/** Channel logo from the provider, with the channel's initials while it loads or when there is none. */
+@Composable
+fun Logo(url: String?, name: String, size: Int, radius: Int, focused: Boolean, textSize: Int = 14) {
+    Box(
+        Modifier.size(size.dp).round(radius, if (focused) ink(.08f) else white(.14f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Tx(initials(name), textSize, 800)
+        if (!url.isNullOrBlank()) {
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size((size - 6).dp),
+            )
+        }
+    }
+}
+
+fun initials(name: String): String {
+    val words = name.split(' ', '-', '_', '|', ':').filter { w -> w.any { it.isLetterOrDigit() } }
+    return when {
+        words.isEmpty() -> "?"
+        words.size == 1 -> words[0].filter { it.isLetterOrDigit() }.take(2).uppercase()
+        else -> (words[0].first { it.isLetterOrDigit() }.toString() + words[1].first { it.isLetterOrDigit() }).uppercase()
+    }
+}
+
+/** A stable hue per channel, so the placeholder art doesn't change between visits. */
+fun hueOf(seed: String): Float = (abs(seed.hashCode()) % 360).toFloat()
+
+/** CSS `oklch(l c h)` → sRGB, to reuse the mock's colours as they are written. */
+fun oklch(l: Float, c: Float, hueDeg: Float, alpha: Float = 1f): Color {
+    val h = Math.toRadians(hueDeg.toDouble())
+    val a = c * cos(h)
+    val b = c * sin(h)
+    val l1 = (l + 0.3963377774 * a + 0.2158037573 * b).pow(3.0)
+    val m1 = (l - 0.1055613458 * a - 0.0638541728 * b).pow(3.0)
+    val s1 = (l - 0.0894841775 * a - 1.2914855480 * b).pow(3.0)
+    fun gamma(x: Double): Float {
+        val v = if (x <= 0.0031308) 12.92 * x else 1.055 * x.pow(1 / 2.4) - 0.055
+        return v.coerceIn(0.0, 1.0).toFloat()
+    }
+    return Color(
+        gamma(4.0767416621 * l1 - 3.3077115913 * m1 + 0.2309699292 * s1),
+        gamma(-1.2684380046 * l1 + 2.6097574011 * m1 - 0.3413193965 * s1),
+        gamma(-0.0041960863 * l1 - 0.7034186147 * m1 + 1.7076147010 * s1),
+        alpha,
+    )
+}
+
+private val artCache = object : android.util.LruCache<Long, ImageBitmap>(14) {}
+
+/** The backgrounds on offer in Settings › Appearance, in the order OK goes through them. */
+val BACKDROPS = listOf("Glow", "Aurora", "Gradient", "Horizon", "Plain", "Black")
+
+/** The colours a background can be held to. The first follows what is in focus, and falls back on each screen's own colour. */
+val BACKDROP_HUES = listOf("Automatic" to -1f, "Blue" to 250f, "Teal" to 200f, "Green" to 150f, "Amber" to 75f, "Red" to 25f, "Pink" to 350f, "Violet" to 300f)
+
+/**
+ * The art for one hue in one of the [BACKDROPS] styles, rendered once at thumbnail size: it is all soft
+ * gradients, so it scales up losslessly. Every style stays dark enough for white text to read on it.
+ */
+private fun artBitmap(hue: Float, style: Int = 0, other: Float? = null): ImageBitmap {
+    // [other]: a second colour that belongs to what is shown (a match's other club, a poster's other colour).
+    val key = if (style == 5) 5_000_000L else style * 1_000_000L + hue.toInt() * 1000L + (other?.toInt()?.plus(1) ?: 0)
+    artCache.get(key)?.let { return it }
+    val w = 320
+    val h = 180
+    val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    canvas.drawColor(T.Base.toArgb())
+    val paint = android.graphics.Paint(android.graphics.Paint.DITHER_FLAG)
+    fun glow(color: Color, cx: Float, cy: Float, reach: Float) {
+        val x = w * cx
+        val y = h * cy
+        val far = maxOf(hypot(x, y), hypot(w - x, y), hypot(x, h - y), hypot(w - x, h - y))
+        paint.shader = android.graphics.RadialGradient(x, y, far * reach, color.toArgb(), color.copy(alpha = 0f).toArgb(), android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+    }
+    fun sweep(x0: Float, y0: Float, x1: Float, y1: Float, colors: List<Color>, stops: FloatArray) {
+        paint.shader = android.graphics.LinearGradient(w * x0, h * y0, w * x1, h * y1, colors.map { it.toArgb() }.toIntArray(), stops, android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+    }
+    when (style) {
+        // Aurora: four neighbouring colours, one in each corner.
+        1 -> {
+            glow(oklch(.54f, .15f, hue - (if (other == null) 35f else 0f)), .10f, .05f, .46f)
+            glow(oklch(.52f, .14f, other ?: (hue + 35f)), .92f, .18f, .44f)
+            glow(oklch(.42f, .12f, other?.plus(30f) ?: (hue + 95f)), .66f, 1f, .50f)
+            glow(oklch(.36f, .11f, hue - (if (other == null) 95f else 30f)), 0f, .95f, .42f)
+        }
+        // Gradient: one colour sliding into the dark, corner to corner.
+        2 -> sweep(0f, 0f, 1f, 1f, listOf(oklch(.42f, .13f, hue), oklch(.25f, .09f, other ?: (hue + 35f)), oklch(.13f, .03f, other ?: (hue + 70f))), floatArrayOf(0f, .55f, 1f))
+        // Horizon: dark above, light rising from the bottom edge.
+        3 -> {
+            sweep(0f, 0f, 0f, 1f, listOf(T.Base, T.Base, oklch(.35f, .12f, hue)), floatArrayOf(0f, .35f, 1f))
+            glow(oklch(.58f, .15f, other ?: (hue + 25f)), .5f, 1.12f, .50f)
+        }
+        // Plain: one flat dark colour. Black: nothing at all.
+        4 -> canvas.drawColor(oklch(.21f, .045f, hue).toArgb())
+        5 -> canvas.drawColor(android.graphics.Color.BLACK)
+        else -> {
+            glow(oklch(.60f, .15f, hue), .74f, .26f, .52f)
+            glow(oklch(if (other == null) .42f else .50f, if (other == null) .10f else .14f, other ?: ((hue + 140f) % 360f)), .12f, .96f, .58f)
+        }
+    }
+    return bitmap.asImageBitmap().also { artCache.put(key, it) }
+}
+
+/**
+ * The mock's stand-in for video: two soft glows on the base colour, shown whenever nothing is playing.
+ * Drawn from a cached thumbnail, because computing two full-screen gradients on every frame is
+ * more than a TV's graphics chip can do at 60 fps.
+ */
+fun Modifier.art(hue: Float, style: Int = 0): Modifier = drawBehind {
+    drawImage(artBitmap(hue, style), dstSize = IntSize(size.width.toInt(), size.height.toInt()), filterQuality = FilterQuality.Low)
+}
+
+/**
+ * The art behind every screen that has no picture, in the colours of what is in focus ([tones]). A
+ * change of colours fades in over the old ones: two stretched thumbnails for half a second, then one again.
+ */
+@Composable
+fun ArtLayer(tones: Tones, style: Int) {
+    val target = tones to style
+    var shown by remember { mutableStateOf(target) }
+    var before by remember { mutableStateOf<Pair<Tones, Int>?>(null) }
+    val mix = remember { androidx.compose.animation.core.Animatable(1f) }
+    androidx.compose.runtime.LaunchedEffect(target) {
+        if (shown == target) return@LaunchedEffect
+        before = shown
+        shown = target
+        mix.snapTo(0f)
+        mix.animateTo(1f, tween(480))
+        before = null
+    }
+    val motion = LocalMotion.current
+    Box(
+        Modifier.fillMaxSize()
+            // The art drifts slowly: a little larger than the screen, it wanders inside its own margin.
+            .then(if (motion == null) Modifier else Modifier.graphicsLayer {
+                val t = motion.floatValue
+                scaleX = 1.14f; scaleY = 1.14f
+                translationX = cos(t / 9.0).toFloat() * size.width * .05f
+                translationY = sin(t / 7.0).toFloat() * size.height * .05f
+            })
+            .drawBehind {
+            val full = IntSize(size.width.toInt(), size.height.toInt())
+            val old = before
+            if (old != null) drawImage(artBitmap(old.first.main, old.second, old.first.second), dstSize = full, filterQuality = FilterQuality.Low)
+            drawImage(artBitmap(shown.first.main, shown.second, shown.first.second), dstSize = full, alpha = if (old != null) mix.value else 1f, filterQuality = FilterQuality.Low)
+        },
+    )
+}
+
+/**
+ * A soft halo in the accent colour around an item as it takes the focus. It is a few rounded
+ * rectangles laid over one another, drawn only for the item that has the focus: no blur, no layer.
+ */
+@Composable
+fun Modifier.glow(focused: Boolean, radius: Int): Modifier {
+    val f = focusFraction(focused)
+    if (f <= 0f) return this
+    val accent = LocalAccent.current
+    return drawBehind { halo(accent.value, f, radius.dp.toPx()) }
+}
+
+/** The halo itself, around the whole drawing area. */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.halo(color: Color, strength: Float, radius: Float, steps: Int = 6) {
+    val corner = minOf(radius, size.minDimension / 2)
+    for (i in steps downTo 1) {
+        val grow = i * 2.dp.toPx()
+        drawRoundRect(
+            color.copy(alpha = .09f * strength), Offset(-grow, -grow),
+            androidx.compose.ui.geometry.Size(size.width + 2 * grow, size.height + 2 * grow),
+            androidx.compose.ui.geometry.CornerRadius(corner + grow),
+        )
+    }
+}
+
+/** Marks the chosen one of a row of pills (a tab, a category) with a wash of the accent colour. */
+@Composable
+fun Modifier.accentPill(chosen: Boolean, radius: Int): Modifier {
+    if (!chosen) return this
+    val accent = LocalAccent.current
+    return drawBehind {
+        drawRoundRect(accent.value.copy(alpha = .30f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(minOf(radius.dp.toPx(), size.minDimension / 2)))
+    }
+}

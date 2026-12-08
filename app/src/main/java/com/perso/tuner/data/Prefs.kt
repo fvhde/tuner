@@ -1,0 +1,185 @@
+package com.perso.tuner.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKeys
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+/** The provider the user typed in. Lives only in the encrypted preferences. */
+@Serializable
+data class Playlist(
+    val type: String,
+    val name: String = "",
+    val server: String = "",
+    val user: String = "",
+    val pass: String = "",
+    val url: String = "",
+    val epgUrl: String = "",
+    val updatedAt: Long = 0,
+) {
+    val isXtream get() = type == XTREAM
+
+    companion object {
+        const val XTREAM = "xtream"
+        const val M3U = "m3u"
+    }
+}
+
+class Prefs(private val context: Context) {
+    private val sp: SharedPreferences = context.getSharedPreferences("tuner", Context.MODE_PRIVATE)
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /** Slow to open the first time (keystore), so only touch it off the main thread. */
+    private val secure: SharedPreferences by lazy {
+        fun open() = EncryptedSharedPreferences.create(
+            SECURE_FILE,
+            MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC),
+            context,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
+        try {
+            open()
+        } catch (e: Exception) {
+            // A restored or corrupted keystore entry makes the file unreadable: start again empty.
+            context.getSharedPreferences(SECURE_FILE, Context.MODE_PRIVATE).edit().clear().commit()
+            open()
+        }
+    }
+
+    /** The user's own API-Football key. A credential, so it lives with the login. */
+    var footballKey: String
+        get() = secure.getString("footballKey", "").orEmpty()
+        set(v) = secure.edit().putString("footballKey", v.trim()).apply()
+
+    /** The user's own football-data.org token: league tables and top scorers. */
+    var footballDataKey: String
+        get() = secure.getString("footballDataKey", "").orEmpty()
+        set(v) = secure.edit().putString("footballDataKey", v.trim()).apply()
+
+    /** API-Football calls made on [footballCallsDay] (a UTC date, as the service counts). */
+    var footballCalls: Int
+        get() = sp.getInt("footballCalls", 0)
+        set(v) = sp.edit().putInt("footballCalls", v).apply()
+    var footballCallsDay: String
+        get() = sp.getString("footballCallsDay", "").orEmpty()
+        set(v) = sp.edit().putString("footballCallsDay", v).apply()
+
+    /** What the day's calls were for: "lists=2,live=3,match=9,form=1". */
+    var footballCallKinds: String
+        get() = sp.getString("footballCallKinds", "").orEmpty()
+        set(v) = sp.edit().putString("footballCallKinds", v).apply()
+
+    /** Test hook: another address for the football data service. */
+    var footballBase: String
+        get() = sp.getString("footballBase", "").orEmpty()
+        set(v) = sp.edit().putString("footballBase", v).apply()
+
+    /** Seconds to hold match data back so it doesn't run ahead of the stream. */
+    var footballDelay: Int
+        get() = sp.getInt("footballDelay", 60)
+        set(v) = sp.edit().putInt("footballDelay", v).apply()
+
+    /** Goal alerts for the other followed matches: 0 off (the default: they cost calls), 1 while watching a followed match, 2 whenever live TV is on. */
+    var goalAlerts: Int
+        get() = sp.getInt("goalAlerts", 0)
+        set(v) = sp.edit().putInt("goalAlerts", v).apply()
+
+    /** 0 light, 1 medium, 2 strong. */
+    var glassBlur: Int
+        get() = sp.getInt("glassBlur", 1)
+        set(v) = sp.edit().putInt("glassBlur", v).apply()
+
+    fun loadPlaylist(): Playlist? =
+        secure.getString("playlist", null)?.let { runCatching { json.decodeFromString<Playlist>(it) }.getOrNull() }
+
+    fun savePlaylist(p: Playlist?) {
+        secure.edit().apply { if (p == null) remove("playlist") else putString("playlist", json.encodeToString(p)) }.apply()
+    }
+
+    var lastChannel: String?
+        get() = sp.getString("lastChannel", null)
+        set(v) = sp.edit().putString("lastChannel", v).apply()
+
+    /** The channels left most recently, newest first: "key<TAB>folder" each. */
+    var recentChannels: List<String>
+        get() = sp.getString("recentChannels", "").orEmpty().split('\n').filter { it.isNotBlank() }
+        set(v) = sp.edit().putString("recentChannels", v.joinToString("\n")).apply()
+
+    var playFolder: String?
+        get() = sp.getString("playFolder", null)
+        set(v) = sp.edit().putString("playFolder", v).apply()
+
+    var guideFolder: String?
+        get() = sp.getString("guideFolder", null)
+        set(v) = sp.edit().putString("guideFolder", v).apply()
+
+    var startOnLastChannel: Boolean
+        get() = sp.getBoolean("startOnLastChannel", true)
+        set(v) = sp.edit().putBoolean("startOnLastChannel", v).apply()
+
+    /** The background drifts and LIVE badges breathe. */
+    var motion: Boolean
+        get() = sp.getBoolean("motion", true)
+        set(v) = sp.edit().putBoolean("motion", v).apply()
+
+    var showClock: Boolean
+        get() = sp.getBoolean("showClock", true)
+        set(v) = sp.edit().putBoolean("showClock", v).apply()
+
+    /** Refresh channels, movies and series once a day without being asked. */
+    var autoUpdate: Boolean
+        get() = sp.getBoolean("autoUpdate", true)
+        set(v) = sp.edit().putBoolean("autoUpdate", v).apply()
+
+    /** Two-letter language preferred for the sound; empty = the TV's own language. */
+    var audioLanguage: String
+        get() = sp.getString("audioLanguage", "").orEmpty()
+        set(v) = sp.edit().putString("audioLanguage", v).apply()
+
+    /** 0 = subtitles only when the sound is in another language, 1 = always, 2 = never. */
+    var subtitleMode: Int
+        get() = sp.getInt("subtitleMode", 0)
+        set(v) = sp.edit().putInt("subtitleMode", v).apply()
+
+    /** The clubs the viewer follows, the matches they asked to be reminded of (or not), and the reminders already given: as JSON and as a list of match numbers. */
+    var favouriteTeams: String
+        get() = sp.getString("favouriteTeams", "").orEmpty()
+        set(v) = sp.edit().putString("favouriteTeams", v).apply()
+    var matchReminders: String
+        get() = sp.getString("matchReminders", "").orEmpty()
+        set(v) = sp.edit().putString("matchReminders", v).apply()
+    var reminded: String
+        get() = sp.getString("reminded", "").orEmpty()
+        set(v) = sp.edit().putString("reminded", v).apply()
+
+    /** Remind of the followed clubs' matches without being asked, match by match. */
+    var remindOurs: Boolean
+        get() = sp.getBoolean("remindOurs", true)
+        set(v) = sp.edit().putBoolean("remindOurs", v).apply()
+
+    /** Which background is painted where no picture plays (an index into the styles on offer), and the colour it is held to (0: each screen's own). */
+    var backdrop: Int
+        get() = sp.getInt("backdrop", 0)
+        set(v) = sp.edit().putInt("backdrop", v).apply()
+    var backdropHue: Int
+        get() = sp.getInt("backdropHue", 0)
+        set(v) = sp.edit().putInt("backdropHue", v).apply()
+
+    /** Frosted-glass panels (true) or the plain solid ones. */
+    var glass: Boolean
+        get() = sp.getBoolean("glass", true)
+        set(v) = sp.edit().putBoolean("glass", v).apply()
+
+    /** Xtream live streams: "ts" (MPEG-TS, works with most providers) or "m3u8" (HLS). */
+    var liveFormat: String
+        get() = sp.getString("liveFormat", "ts") ?: "ts"
+        set(v) = sp.edit().putString("liveFormat", v).apply()
+
+    private companion object {
+        const val SECURE_FILE = "tuner_secure"
+    }
+}

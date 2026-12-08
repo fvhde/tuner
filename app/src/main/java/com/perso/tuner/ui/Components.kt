@@ -1,0 +1,251 @@
+package com.perso.tuner.ui
+
+import android.view.SurfaceView
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.perso.tuner.data.FolderRef
+import com.perso.tuner.player.TunerPlayer
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+fun formatTime(millis: Long): String {
+    val c = Calendar.getInstance()
+    c.timeInMillis = millis
+    return "%02d:%02d".format(c[Calendar.HOUR_OF_DAY], c[Calendar.MINUTE])
+}
+
+fun formatDateTime(millis: Long): String = SimpleDateFormat("EEE d MMM, HH:mm", Locale.ENGLISH).format(Date(millis))
+fun formatDate(millis: Long): String = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(millis))
+fun formatDay(millis: Long): String = SimpleDateFormat("EEE d MMM", Locale.ENGLISH).format(Date(millis))
+
+fun minutesLabel(millis: Long): String {
+    val m = ((millis + 59_999) / MINUTE).coerceAtLeast(0)
+    return if (m >= 60) "${m / 60} h ${"%02d".format(m % 60)}" else "$m min"
+}
+
+/**
+ * The picture itself. Everything else is drawn over it. While [frost] is set, blurred copies of the
+ * picture are handed to [Glass] for the panels on top.
+ */
+@Composable
+fun VideoSurface(player: TunerPlayer, frost: Boolean, lastInput: () -> Long) {
+    val glass = LocalGlass.current
+    var view by remember { mutableStateOf<SurfaceView?>(null) }
+    LaunchedEffect(view, frost, glass) {
+        val v = view
+        if (v != null && frost && glass != null) captureVideo(v, glass, lastInput)
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        val aspect = player.aspect
+        AndroidView(
+            factory = { context -> SurfaceView(context).also { player.exo.setVideoSurfaceView(it); view = it } },
+            onRelease = { player.exo.clearVideoSurfaceView(it); view = null },
+            modifier = if (aspect > 0f) Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 16f / 9f) else Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/** A progress bar. With no [fill] given it is drawn in the accent colour of the moment. */
+@Composable
+fun Bar(fraction: Float, height: Int, track: Color, fill: Color? = null, modifier: Modifier = Modifier) {
+    val accent = LocalAccent.current
+    Box(modifier.height(height.dp).clip(RoundedCornerShape(50)).background(track)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).clip(RoundedCornerShape(50)).drawBehind { drawRect(fill ?: accent.value) })
+    }
+}
+
+@Composable
+fun LiveBadge(label: String = "LIVE", color: Color = T.Live) {
+    // Something being played live breathes: its badge dims and comes back, about once every two seconds.
+    val motion = LocalMotion.current.takeIf { color == T.Live }
+    Box(
+        (if (motion == null) Modifier.round(999, color) else Modifier.drawBehind {
+            val breath = .78f + .22f * kotlin.math.cos(motion.floatValue * 3.3f)
+            drawRoundRect(color.copy(alpha = breath), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+        }).padding(horizontal = 10.dp, vertical = 2.dp),
+    ) {
+        Tx(label, 14, 800, Color.White, spacing = .06f)
+    }
+}
+
+/** Pill button used on the hero, the dialogs and the setup form. */
+@Composable
+fun PillButton(label: String, focused: Boolean, icon: ImageVector? = null, idle: Color = T.Surface, padH: Int = 24, padV: Int = 12, bordered: Boolean = true, onTap: (() -> Unit)? = null) {
+    Tint(focused) {
+        Row(
+            (if (onTap != null) Modifier.tap(onTap) else Modifier).then(if (bordered) Modifier.glow(focused, 999).panel(999, idle).focusFill(focused) else Modifier.glow(focused, 999).round(999, fill(focused, idle)))
+                .padding(horizontal = padH.dp, vertical = padV.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) Ic(icon, 20)
+            Tx(label, 17, 800)
+        }
+    }
+}
+
+@Composable
+fun TopNav(app: AppState, navFocus: Int) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Ic(Icons.Logo, 26)
+            Tx("Tuner", 22, 800)
+        }
+        // The places to watch something sit in the bar; Search and Settings are tools, kept apart as two
+        // round glass buttons beside the clock. ◀ ▶ still run through all of them in order.
+        Row(Modifier.panel(999).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            app.nav.forEachIndexed { i, (label, target) ->
+                if (target in NAV_TOOLS) return@forEachIndexed
+                val focused = navFocus == i
+                val active = target == app.screen
+                Box(Modifier.tap { app.tapNav(i) }.glow(focused, 999).accentPill(active, 999).round(999, fill(focused, if (active) white(.10f) else Color.Transparent)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Tx(label, 16, 700, onFill(focused, if (active) T.Text else text(.85f)))
+                }
+            }
+        }
+        Box(Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            app.nav.forEachIndexed { i, (_, target) ->
+                val icon = NAV_TOOLS[target] ?: return@forEachIndexed
+                val focused = navFocus == i
+                Tint(focused) {
+                    Box(
+                        Modifier.tap { app.tapNav(i) }.glow(focused, 999).size(48.dp).panel(999).focusFill(focused).accentPill(target == app.screen && !focused, 999),
+                        contentAlignment = Alignment.Center,
+                    ) { Ic(icon, 22) }
+                }
+            }
+            if (app.showClock) Box(Modifier.height(48.dp).panel(999).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) { Tx(formatTime(app.now), 20, 800) }
+        }
+    }
+}
+
+/** The entries of the top menu drawn as round buttons on the right, with their icons. */
+private val NAV_TOOLS = mapOf(Screen.Search to Icons.Search, Screen.Settings to Icons.Settings)
+
+
+private sealed interface TreeLine {
+    data class Head(val title: String) : TreeLine
+    data class Item(val index: Int, val entry: FolderEntry) : TreeLine
+}
+
+/**
+ * The folder list shared by the channels screen and the guide's folder picker: the user's folders,
+ * then the provider's. Only the rows around [current] are composed, so hundreds of folders cost nothing.
+ */
+@Composable
+fun FolderTree(app: AppState, current: Int, focused: Boolean, rows: Int, modifier: Modifier = Modifier, onTap: ((folder: Int) -> Unit)? = null, onDrag: ((folder: Int) -> Unit)? = null) {
+    val folders = app.folders
+    val users = app.userFolderCount
+    val lines = buildList {
+        if (users > 0) add(TreeLine.Head("MY FOLDERS"))
+        folders.forEachIndexed { i, f ->
+            if (i == users) add(TreeLine.Head("PROVIDER"))
+            add(TreeLine.Item(i, f))
+        }
+    }
+    val at = lines.indexOfFirst { it is TreeLine.Item && it.index == current }.coerceAtLeast(0)
+    Box(modifier) {
+        // Under a finger, a section title stands for the folder that follows it.
+        fun folderAt(line: Int) = ((line until lines.size).firstOrNull { lines[it] is TreeLine.Item } ?: (line downTo 0).firstOrNull { lines[it] is TreeLine.Item })?.let { (lines[it] as TreeLine.Item).index }
+        SlidingList(
+            lines.size, at, rows, 38, lead = rows / 2 - 1, cursor = focused, cursorRadius = 12,
+            onTap = onTap?.let { tap -> { line -> (lines.getOrNull(line) as? TreeLine.Item)?.let { tap(it.index) } } },
+            onDrag = onDrag?.let { drag -> { line -> folderAt(line)?.let(drag) } },
+        ) { i, isFocused ->
+            when (val line = lines[i]) {
+                is TreeLine.Head -> TreeHead(line.title)
+                is TreeLine.Item -> {
+                    val selected = line.index == current
+                    val icon = when (line.entry.ref) {
+                        is FolderRef.User -> Icons.Star
+                        FolderRef.All -> Icons.Library
+                        else -> if (selected) Icons.FolderOpen else Icons.Folder
+                    }
+                    TreeRow(icon, line.entry.name, line.entry.count.toString(), selected, isFocused)
+                }
+            }
+        }
+    }
+}
+
+/** Section title inside a folder list. */
+@Composable
+fun TreeHead(title: String) {
+    Box(Modifier.height(38.dp).padding(start = 12.dp, bottom = 5.dp), contentAlignment = Alignment.BottomStart) {
+        Tx(title, 14, 800, text(.75f), spacing = .06f)
+    }
+}
+
+/** One folder of a folder list, drawn inside a [SlidingList] (whose cursor is the focus): a soft fill marks the open one. */
+@Composable
+fun TreeRow(icon: ImageVector, name: String, count: String, selected: Boolean, focused: Boolean) {
+    Tint(focused) {
+        Row(
+            Modifier.fillMaxWidth().height(38.dp).round(12, if (selected && !focused) white(.18f) else Color.Transparent).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Ic(icon, 18)
+            Tx(name, 16, if (selected) 800 else 600, modifier = Modifier.weight(1f))
+            if (count.isNotEmpty()) Tx(count, 15, color = LocalFg.current.copy(alpha = .8f))
+        }
+    }
+}
+
+/** A keycap-style tag such as [OK]. */
+@Composable
+fun KeyTag(label: String) {
+    Box(
+        Modifier.clip(RoundedCornerShape(6.dp)).background(Color.Transparent)
+            .then(Modifier.panel(6, Color.Transparent, white(.45f))).padding(horizontal = 7.dp),
+    ) { Tx(label, 14, 800) }
+}
+
+@Composable
+fun Divider(alpha: Float = .14f, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(1.dp).background(white(alpha)))
+}
+
+@Composable
+fun VDivider(alpha: Float = .18f, height: Int) {
+    Box(Modifier.width(1.dp).height(height.dp).background(white(alpha)))
+}
+
+@Composable
+fun ColumnGap(gap: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(gap.dp)) { content() }
+}

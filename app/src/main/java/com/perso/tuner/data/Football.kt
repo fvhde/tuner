@@ -1,0 +1,1508 @@
+package com.perso.tuner.data
+
+import android.util.Xml
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.text.Normalizer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+@Serializable
+data class Team(val id: Int, val name: String, val logo: String? = null)
+
+@Serializable
+data class Fixture(
+    val id: Int,
+    val leagueId: Int,
+    val league: String,
+    val round: String? = null,
+    val kickoff: Long,
+    val status: String,
+    val elapsed: Int? = null,
+    val home: Team,
+    val away: Team,
+    val homeGoals: Int? = null,
+    val awayGoals: Int? = null,
+) {
+    val live get() = status in LIVE_CODES
+    val finished get() = status in FINISHED_CODES
+    val started get() = live || finished
+
+    /** Nothing more will happen: played, or called off. */
+    val settled get() = finished || status in OFF_CODES
+
+    /** "67'", "HT", "FT", or nothing before kick-off. */
+    val clock: String
+        get() = when (status) {
+            "HT" -> "HT"
+            "FT" -> "FT"
+            "AET" -> "AET"
+            "PEN" -> "Pens"
+            "BT" -> "Break"
+            "P" -> "Pens"
+            "PST" -> "Postponed"
+            "CANC" -> "Cancelled"
+            "ABD" -> "Abandoned"
+            "SUSP", "INT" -> "Stopped"
+            // A match known to be in play without its minute (the scores service doesn't give one).
+            else -> if (live) elapsed?.let { "$it'" } ?: "Live" else ""
+        }
+}
+
+// Status codes of the data service. Kept out of a companion object: a private one clashes with the
+// serializer the compiler generates there once the release build has been optimised.
+private val LIVE_CODES = setOf("1H", "HT", "2H", "ET", "BT", "P", "LIVE", "INT", "SUSP")
+private val FINISHED_CODES = setOf("FT", "AET", "PEN")
+private val OFF_CODES = setOf("PST", "CANC", "ABD", "AWD", "WO")
+
+data class MatchEvent(val minute: Int, val extra: Int?, val home: Boolean, val type: String, val detail: String, val player: String?, val other: String?)
+data class StatLine(val label: String, val home: String, val away: String)
+data class LineupPlayer(val number: Int?, val name: String, val pos: String?)
+data class Lineup(val formation: String?, val coach: String?, val starters: List<LineupPlayer>, val bench: List<LineupPlayer>)
+/** One player's match: the data service's rating out of 10 and the counts behind it. */
+data class PlayerLine(
+    val name: String, val home: Boolean, val rating: Float?, val minutes: Int, val position: String?,
+    val goals: Int, val assists: Int, val shots: Int, val keyPasses: Int, val saves: Int,
+)
+
+data class MatchDetail(
+    val fixture: Fixture, val events: List<MatchEvent>, val stats: List<StatLine>, val home: Lineup?, val away: Lineup?,
+    val players: List<PlayerLine> = emptyList(),
+    /** False when only the score and the events are known (they come with the list of matches in play). */
+    val full: Boolean = true,
+)
+
+/** A club's league season so far. [form] is its results oldest first: "WDLWW". */
+data class TeamRecord(val form: String, val played: Int, val wins: Int, val draws: Int, val losses: Int, val goalsFor: Int, val goalsAgainst: Int)
+data class Meeting(val date: Long, val home: String, val away: String, val homeGoals: Int?, val awayGoals: Int?)
+
+/** What is known before kick-off: both seasons, how the sides compare, their last meetings, the service's forecast. */
+data class Preview(
+    val home: TeamRecord?, val away: TeamRecord?, val compare: List<StatLine>, val meetings: List<Meeting>,
+    val advice: String?, val chances: List<String>,
+)
+
+data class TableRow(val position: Int, val team: Team, val played: Int, val won: Int, val draw: Int, val lost: Int, val goalsFor: Int, val goalsAgainst: Int, val points: Int)
+data class ScorerRow(val name: String, val team: Team, val goals: Int, val assists: Int, val penalties: Int, val played: Int)
+
+/** The competitions football-data.org serves on its free tier, by its own codes. (It refuses the Europa League.) */
+val TABLE_COMPETITIONS = listOf("FL1" to "Ligue 1", "PL" to "Premier League", "PD" to "La Liga", "SA" to "Serie A", "BL1" to "Bundesliga", "CL" to "Champions League")
+
+private fun club(o: JsonObject?): Team? = o?.let { Team(it.int("id") ?: 0, it.str("shortName") ?: it.str("name") ?: return null, it.str("crest")) }
+
+/** A league table from football-data.org: the overall table (not the home or away ones), groups one after the other. */
+fun parseStandings(root: JsonObject): List<TableRow> =
+    root.arr("standings").mapNotNull { it as? JsonObject }.filter { it.str("type") == "TOTAL" }.flatMap { block ->
+        block.arr("table").mapNotNull { el ->
+            val r = el as? JsonObject ?: return@mapNotNull null
+            TableRow(
+                r.int("position") ?: return@mapNotNull null, club(r.obj("team")) ?: return@mapNotNull null, r.int("playedGames") ?: 0,
+                r.int("won") ?: 0, r.int("draw") ?: 0, r.int("lost") ?: 0, r.int("goalsFor") ?: 0, r.int("goalsAgainst") ?: 0, r.int("points") ?: 0,
+            )
+        }
+    }
+
+fun parseScorers(root: JsonObject): List<ScorerRow> = root.arr("scorers").mapNotNull { el ->
+    val s = el as? JsonObject ?: return@mapNotNull null
+    ScorerRow(
+        s.obj("player")?.str("name") ?: return@mapNotNull null, club(s.obj("team")) ?: return@mapNotNull null,
+        s.int("goals") ?: 0, s.int("assists") ?: 0, s.int("penalties") ?: 0, s.int("playedMatches") ?: 0,
+    )
+}
+
+/** The competitions the hub follows, by API-Football league id, in display order. */
+val COMPETITIONS = linkedMapOf(
+    2 to "Champions League", 3 to "Europa League",
+    39 to "Premier League", 140 to "La Liga", 135 to "Serie A", 78 to "Bundesliga", 61 to "Ligue 1",
+)
+
+// ------------------------------------------------------------------ reading API-Football
+
+/** The API reports problems inside a 200 answer: `errors` is an empty list when all is well, an object otherwise. */
+fun footballError(root: JsonObject): String? = when (val e = root["errors"]) {
+    is JsonObject -> e.values.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull }
+    is JsonArray -> e.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull }
+    else -> null
+}
+
+private fun JsonObject.obj(key: String) = this[key] as? JsonObject
+private fun JsonObject.arr(key: String) = (this[key] as? JsonArray).orEmpty()
+
+fun parseFixture(o: JsonObject): Fixture? {
+    val f = o.obj("fixture") ?: return null
+    val league = o.obj("league")
+    val teams = o.obj("teams") ?: return null
+    fun team(key: String) = teams.obj(key)?.let { Team(it.int("id") ?: 0, it.str("name") ?: "?", it.str("logo")) }
+    val status = f.obj("status")
+    return Fixture(
+        id = f.int("id") ?: return null,
+        leagueId = league?.int("id") ?: 0,
+        league = league?.str("name").orEmpty(),
+        round = league?.str("round")?.replace("Regular Season - ", "Matchday "),
+        kickoff = (f.str("timestamp")?.toLongOrNull() ?: return null) * 1000,
+        status = status?.str("short") ?: "NS",
+        elapsed = status?.int("elapsed"),
+        home = team("home") ?: return null,
+        away = team("away") ?: return null,
+        homeGoals = o.obj("goals")?.int("home"),
+        awayGoals = o.obj("goals")?.int("away"),
+    )
+}
+
+/** The fixtures of the followed competitions out of a day's list (which holds every league in the world). */
+fun parseFixtures(root: JsonObject): List<Fixture> =
+    root.arr("response").mapNotNull { (it as? JsonObject)?.let(::parseFixture) }
+        .filter { it.leagueId in COMPETITIONS }
+        .sortedWith(compareBy({ it.kickoff }, { COMPETITIONS.keys.indexOf(it.leagueId) }))
+
+private val STAT_ORDER = listOf(
+    "Ball Possession" to "Possession", "expected_goals" to "Expected goals (xG)", "Total Shots" to "Shots",
+    "Shots on Goal" to "Shots on target", "Shots insidebox" to "Shots inside the box", "Corner Kicks" to "Corners",
+    "Fouls" to "Fouls", "Offsides" to "Offsides", "Yellow Cards" to "Yellow cards", "Red Cards" to "Red cards",
+    "Goalkeeper Saves" to "Saves", "Total passes" to "Passes", "Passes %" to "Pass accuracy",
+)
+
+fun parseMatchDetail(root: JsonObject): MatchDetail? = (root.arr("response").firstOrNull() as? JsonObject)?.let { detailOf(it, full = true) }
+
+/**
+ * The followed matches out of "every match in play right now": one answer that carries the score, the clock
+ * and the events of all of them, but no statistics, line-ups or player ratings.
+ */
+fun parseLive(root: JsonObject): List<MatchDetail> =
+    root.arr("response").mapNotNull { (it as? JsonObject)?.let { o -> detailOf(o, full = false) } }.filter { it.fixture.leagueId in COMPETITIONS }
+
+private fun detailOf(o: JsonObject, full: Boolean): MatchDetail? {
+    val fixture = parseFixture(o) ?: return null
+    val events = o.arr("events").mapNotNull { el ->
+        val e = el as? JsonObject ?: return@mapNotNull null
+        MatchEvent(
+            minute = e.obj("time")?.int("elapsed") ?: return@mapNotNull null,
+            extra = e.obj("time")?.int("extra"),
+            home = e.obj("team")?.int("id") == fixture.home.id,
+            type = e.str("type").orEmpty(),
+            detail = e.str("detail").orEmpty(),
+            player = e.obj("player")?.str("name"),
+            other = e.obj("assist")?.str("name"),
+        )
+    }
+    val byTeam = o.arr("statistics").mapNotNull { it as? JsonObject }.associate { block ->
+        (block.obj("team")?.int("id") ?: 0) to block.arr("statistics").mapNotNull { it as? JsonObject }
+            .associate { (it.str("type") ?: "") to (it.str("value") ?: "0") }
+    }
+    val h = byTeam[fixture.home.id].orEmpty()
+    val a = byTeam[fixture.away.id].orEmpty()
+    val stats = STAT_ORDER.mapNotNull { (key, label) -> if (key in h || key in a) StatLine(label, h[key] ?: "0", a[key] ?: "0") else null }
+    fun lineup(teamId: Int): Lineup? {
+        val l = o.arr("lineups").mapNotNull { it as? JsonObject }.firstOrNull { it.obj("team")?.int("id") == teamId } ?: return null
+        fun players(key: String) = l.arr(key).mapNotNull { (it as? JsonObject)?.obj("player") }
+            .mapNotNull { p -> p.str("name")?.let { LineupPlayer(p.int("number"), it, p.str("pos")) } }
+        return Lineup(l.str("formation"), l.obj("coach")?.str("name"), players("startXI"), players("substitutes")).takeIf { it.starters.isNotEmpty() }
+    }
+    val players = o.arr("players").mapNotNull { it as? JsonObject }.flatMap { block ->
+        val isHome = block.obj("team")?.int("id") == fixture.home.id
+        block.arr("players").mapNotNull { el ->
+            val p = el as? JsonObject ?: return@mapNotNull null
+            val s = p.arr("statistics").firstOrNull() as? JsonObject ?: return@mapNotNull null
+            val games = s.obj("games")
+            PlayerLine(
+                name = p.obj("player")?.str("name") ?: return@mapNotNull null, home = isHome,
+                rating = games?.str("rating")?.toFloatOrNull(), minutes = games?.int("minutes") ?: 0, position = games?.str("position"),
+                goals = s.obj("goals")?.int("total") ?: 0, assists = s.obj("goals")?.int("assists") ?: 0,
+                shots = s.obj("shots")?.int("total") ?: 0, keyPasses = s.obj("passes")?.int("key") ?: 0, saves = s.obj("goals")?.int("saves") ?: 0,
+            )
+        }
+    }.filter { it.minutes > 0 }.sortedByDescending { it.rating ?: 0f }
+    return MatchDetail(fixture, events, stats, lineup(fixture.home.id), lineup(fixture.away.id), players, full)
+}
+
+private val COMPARE = listOf("form" to "Recent form", "att" to "Attack", "def" to "Defence", "h2h" to "Head-to-head", "total" to "Overall")
+
+/** Reads the service's pre-match answer ("predictions"), keeping the facts and one line of its forecast. */
+fun parsePreview(root: JsonObject): Preview? {
+    val o = root.arr("response").firstOrNull() as? JsonObject ?: return null
+    fun record(side: String): TeamRecord? {
+        val league = o.obj("teams")?.obj(side)?.obj("league") ?: return null
+        val f = league.obj("fixtures") ?: return null
+        fun n(key: String) = f.obj(key)?.int("total") ?: 0
+        val goals = league.obj("goals")
+        return TeamRecord(
+            league.str("form").orEmpty(), n("played"), n("wins"), n("draws"), n("loses"),
+            goals?.obj("for")?.obj("total")?.int("total") ?: 0, goals?.obj("against")?.obj("total")?.int("total") ?: 0,
+        )
+    }
+    val comparison = o.obj("comparison")
+    val prediction = o.obj("predictions")
+    val percent = prediction?.obj("percent")
+    return Preview(
+        home = record("home"), away = record("away"),
+        compare = COMPARE.mapNotNull { (key, label) -> comparison?.obj(key)?.let { StatLine(label, it.str("home") ?: "0%", it.str("away") ?: "0%") } },
+        meetings = o.arr("h2h").mapNotNull { el ->
+            val m = el as? JsonObject ?: return@mapNotNull null
+            Meeting(
+                (m.obj("fixture")?.str("timestamp")?.toLongOrNull() ?: return@mapNotNull null) * 1000,
+                m.obj("teams")?.obj("home")?.str("name") ?: return@mapNotNull null, m.obj("teams")?.obj("away")?.str("name") ?: return@mapNotNull null,
+                m.obj("goals")?.int("home"), m.obj("goals")?.int("away"),
+            )
+        }.sortedByDescending { it.date },
+        advice = prediction?.str("advice"),
+        chances = listOfNotNull(percent?.str("home"), percent?.str("draw"), percent?.str("away")).takeIf { it.size == 3 }.orEmpty(),
+    )
+}
+
+// ------------------------------------------------------------------ when to ask, and what may be shown
+
+private const val MIN = 60_000L
+
+/**
+ * Is a day's list, read at [at], worth one of the day's hundred calls? Scores in play never are: they come
+ * for every match at once from the list of matches in play. What does is a result to settle (only when
+ * somebody is looking at [results]) or a schedule grown old. [ended] holds the matches seen to leave play, and when;
+ * [covered] the matches football-data.org follows as well, whose schedule and results it gives for free.
+ */
+fun dayListDue(list: List<Fixture>, at: Long, now: Long, results: Boolean, ended: Map<Int, Long> = emptyMap(), covered: Set<Int> = emptySet()): Boolean {
+    if (results) {
+        // A match that left the list of matches in play ten minutes ago: its result is to be confirmed…
+        if (list.any { f -> ended[f.id]?.let { now - it > 10 * MIN } == true }) return true
+        // …and so is one that must be long over while we never saw it end.
+        if (list.any { !it.settled && it.id !in ended && now > it.kickoff + 150 * MIN && at < it.kickoff + 150 * MIN }) return true
+    }
+    // Kick-off times do move: one more look on the day itself, unless the scores service ([covered]) watches the match too.
+    return list.any { !it.settled && it.kickoff > now && it.id !in covered } && now - at > 12 * 60 * MIN
+}
+
+/**
+ * Can [d], just read, be shown to somebody whose stream runs [delay] ms behind the stadium without giving
+ * anything away? Yes when the score is fully explained by goals old enough to have been on screen: no goal
+ * or video review in the last minutes, and no goal the events don't know of yet.
+ */
+fun revealsNothing(d: MatchDetail, delay: Long): Boolean {
+    val f = d.fixture
+    if (!f.live) return true
+    val minute = f.elapsed ?: return false
+    val recent = minute - (delay / MIN).toInt() - 1
+    val goals = d.events.filter { it.type.equals("Goal", true) && !it.detail.contains("Missed", true) }
+    if (goals.size != (f.homeGoals ?: 0) + (f.awayGoals ?: 0)) return false
+    return d.events.none { (it.type.equals("Goal", true) || it.type.equals("Var", true)) && it.minute >= recent }
+}
+
+// ------------------------------------------------------------------ the running clock
+
+/** Where API-Football last saw a match's clock: [elapsed] minutes on it during the period [status], read at [at]. */
+data class ClockMark(val status: String, val elapsed: Int, val at: Long)
+
+/** The periods during which the clock runs, and the minute each one ends on. */
+private val RUNNING = mapOf("1H" to 45, "2H" to 90, "ET" to 120)
+private val RUNNING_CODES = RUNNING.keys
+
+/**
+ * What to show as the clock of [f] at [now]. A match's clock runs without stopping through a half, so one
+ * reading of it ([mark]) is enough to tell the minute for the rest of that half without asking again:
+ * "63'", then "90+'" in added time. With no reading of the period being played, only "Live" is known.
+ */
+fun runningClock(f: Fixture, mark: ClockMark?, now: Long): String {
+    val end = RUNNING[f.status] ?: return f.clock
+    if (mark == null || mark.status != f.status) return "Live"
+    val minute = mark.elapsed + ((now - mark.at) / MIN).toInt().coerceAtLeast(0)
+    return when {
+        minute > end + 25 -> "Live" // the period can't still be on: what is held is out of date
+        minute > end -> "$end+'"
+        else -> "$minute'"
+    }
+}
+
+/** How far into a match a status code is, for the codes that follow one another; 0 for the others. */
+private fun phase(status: String) = when (status) { "1H" -> 1; "HT" -> 2; "2H" -> 3; "ET" -> 4; "BT" -> 5; "P" -> 6; else -> 0 }
+
+// ------------------------------------------------------------------ scores from football-data.org
+
+/** football-data.org's codes for the competitions it shares with the hub, and API-Football's ids for them. */
+val SCORE_LEAGUES = mapOf("FL1" to 61, "PL" to 39, "PD" to 140, "SA" to 135, "BL1" to 78, "CL" to 2)
+
+/** One match as football-data.org lists it: where it stands and the score, nothing else. [status] is in API-Football's codes. */
+data class ScoreLine(
+    val leagueId: Int, val kickoff: Long, val status: String, val minute: Int?,
+    val home: String, val away: String, val homeGoals: Int?, val awayGoals: Int?,
+    /** The service's own number for the match, and what is needed to show it when API-Football has nothing to say. */
+    val id: Int = 0, val homeName: String = home, val awayName: String = away, val homeCrest: String? = null, val awayCrest: String? = null,
+    val matchday: Int? = null,
+)
+
+/**
+ * A fixture made from the scores service alone, for the days API-Football can't be asked about (its daily
+ * allowance is used up, or it doesn't answer). Its id is negative: no statistics can be asked for it.
+ */
+fun fixtureOf(s: ScoreLine): Fixture {
+    val started = s.status != "NS" && s.status !in OFF_CODES
+    return Fixture(
+        id = -s.id, leagueId = s.leagueId, league = COMPETITIONS[s.leagueId].orEmpty(), round = s.matchday?.let { "Matchday $it" },
+        kickoff = s.kickoff, status = s.status, elapsed = s.minute, home = Team(-1, s.homeName, s.homeCrest), away = Team(-2, s.awayName, s.awayCrest),
+        homeGoals = s.homeGoals.takeIf { started }, awayGoals = s.awayGoals.takeIf { started },
+    )
+}
+
+/** Reads football-data.org's list of matches, keeping the competitions the hub follows. */
+fun parseScoreLines(root: JsonObject): List<ScoreLine> = root.arr("matches").mapNotNull { el ->
+    val m = el as? JsonObject ?: return@mapNotNull null
+    val league = SCORE_LEAGUES[m.obj("competition")?.str("code")] ?: return@mapNotNull null
+    val kickoff = m.str("utcDate")?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return@mapNotNull null
+    val score = m.obj("score")
+    val half = score?.obj("halfTime")?.int("home")
+    val status = when (m.str("status")) {
+        "IN_PLAY" -> if (half == null) "1H" else "2H"
+        "PAUSED" -> "HT"
+        "FINISHED" -> when (score?.str("duration")) { "EXTRA_TIME" -> "AET"; "PENALTY_SHOOTOUT" -> "PEN"; else -> "FT" }
+        "POSTPONED" -> "PST"
+        "CANCELLED" -> "CANC"
+        "SUSPENDED" -> "SUSP"
+        "AWARDED" -> "AWD"
+        else -> "NS"
+    }
+    // Both spellings of a club ("Paris Saint-Germain FC", "PSG") help recognising it.
+    fun name(side: String) = m.obj(side)?.let { listOfNotNull(it.str("name"), it.str("shortName")).joinToString(" ") }.orEmpty()
+    fun short(side: String) = m.obj(side)?.let { it.str("shortName") ?: it.str("name") }.orEmpty()
+    ScoreLine(
+        league, kickoff, status, m.int("minute"), name("homeTeam"), name("awayTeam"),
+        score?.obj("fullTime")?.int("home"), score?.obj("fullTime")?.int("away"),
+        id = m.int("id") ?: 0, homeName = short("homeTeam"), awayName = short("awayTeam"),
+        homeCrest = m.obj("homeTeam")?.str("crest"), awayCrest = m.obj("awayTeam")?.str("crest"), matchday = m.int("matchday"),
+    )
+}
+
+private val CLUB_FILLER = setOf("fc", "cf", "ac", "as", "sc", "ss", "rc", "ssc", "afc", "cd", "ca", "sv", "club", "de", "calcio", "1", "04", "05", "07")
+
+private fun clubWords(name: String): Set<String> = plain(name).split(' ').filterTo(HashSet()) { it.isNotBlank() && it !in CLUB_FILLER }
+
+/** How much two spellings of a club have in common: the words they share, plus the usual aliases. */
+private fun likeness(a: String, b: String): Int =
+    clubWords(a).intersect(clubWords(b)).size + (if (mentions(plain(b), a) || mentions(plain(a), b)) 1 else 0)
+
+/**
+ * The line of [lines] that is fixture [f]: same competition, same kick-off (give or take ten minutes), and
+ * of those the one whose clubs' names fit best. A lone candidate is taken as it is: the two services
+ * don't always spell a club alike.
+ */
+fun scoreFor(f: Fixture, lines: List<ScoreLine>): ScoreLine? {
+    val candidates = lines.filter { it.leagueId == f.leagueId && kotlin.math.abs(it.kickoff - f.kickoff) <= 10 * MIN }
+    if (candidates.size == 1) return candidates.first()
+    if (candidates.size > 1) return candidates.map { it to likeness(f.home.name, it.home) + likeness(f.away.name, it.away) }.filter { it.second > 0 }.maxByOrNull { it.second }?.first
+    // Nothing at that time: the match may have been moved. Both clubs must then be recognised, a day and a half around.
+    return lines.filter { it.leagueId == f.leagueId && kotlin.math.abs(it.kickoff - f.kickoff) <= 36 * 60 * MIN && likeness(f.home.name, it.home) > 0 && likeness(f.away.name, it.away) > 0 }
+        .minByOrNull { kotlin.math.abs(it.kickoff - f.kickoff) }
+}
+
+// ------------------------------------------------------------------ the viewer's clubs and reminders
+
+/**
+ * A club the viewer follows. [id] is API-Football's number for it (0 or less when it was picked from a match
+ * the scores service alone listed); [alias] is its name at the scores service, learnt the first time both
+ * services list one of its matches, so that it is recognised whichever of the two a match comes from.
+ */
+@Serializable
+data class FavouriteTeam(val id: Int, val name: String, val logo: String? = null, val alias: String = "")
+
+/** A reminder the viewer asked for ([on]) or declined (a followed club's match is reminded of by default). */
+@Serializable
+data class Reminder(val fixture: Fixture, val on: Boolean)
+
+private val plainJson = Json { ignoreUnknownKeys = true }
+fun encodeReminders(list: List<Reminder>): String = plainJson.encodeToString(list)
+fun decodeReminders(text: String): List<Reminder> = runCatching { plainJson.decodeFromString<List<Reminder>>(text) }.getOrDefault(emptyList())
+fun encodeFavourites(list: List<FavouriteTeam>): String = plainJson.encodeToString(list)
+fun decodeFavourites(text: String): List<FavouriteTeam> = runCatching { plainJson.decodeFromString<List<FavouriteTeam>>(text) }.getOrDefault(emptyList())
+
+/** Two spellings of one club, apart from the filler words ("FC", "AC"…). */
+fun sameClub(a: String, b: String): Boolean = clubWords(a).let { it.isNotEmpty() && it == clubWords(b) }
+
+/** True when [t] is the club [fav]: by number when both have one, else by name. */
+fun isTeam(fav: FavouriteTeam, t: Team): Boolean =
+    if (fav.id > 0 && t.id > 0) fav.id == t.id else sameClub(fav.name, t.name) || (fav.alias.isNotEmpty() && sameClub(fav.alias, t.name))
+
+/** A reminder is due from [lead] before kick-off until the match is nearly over, and never for one called off or finished. */
+fun reminderDue(f: Fixture, now: Long, lead: Long = 5 * MIN): Boolean = !f.settled && now >= f.kickoff - lead && now < f.kickoff + 100 * MIN
+
+/**
+ * What [f] becomes once the scores service says [s], or null when that changes nothing. The scores
+ * service may run a little behind and knows no minute, so it only ever moves a match forward: it starts
+ * it, adds goals, ends it (and, before kick-off, says when the match has been moved). [apiFresh]: API-Football gave a reading moments ago, which knows better where
+ * the match stands. [provisional]: the result held is our own guess, to be confirmed.
+ */
+fun mergeScore(f: Fixture, s: ScoreLine, apiFresh: Boolean, provisional: Boolean): Fixture? {
+    val said = f.copy(status = s.status, elapsed = s.minute, homeGoals = s.homeGoals ?: f.homeGoals, awayGoals = s.awayGoals ?: f.awayGoals)
+    fun stage(x: Fixture) = if (x.settled) 2 else if (x.live) 1 else 0
+    fun total(x: Fixture) = (x.homeGoals ?: 0) + (x.awayGoals ?: 0)
+    val out = when {
+        stage(said) < stage(f) -> return null
+        stage(said) > stage(f) -> said
+        f.settled -> if (provisional) said else return null
+        f.live -> {
+            val score = if (total(said) > total(f)) said else f
+            // Within the match too it only moves forward: running behind, it must not bring half-time back.
+            val base = if (apiFresh || phase(said.status) in 1..phase(f.status)) f else said
+            base.copy(homeGoals = score.homeGoals, awayGoals = score.awayGoals)
+        }
+        else -> if (s.kickoff != f.kickoff) f.copy(kickoff = s.kickoff) else return null // not started: only the kick-off time can have moved
+    }
+    return out.takeIf { it != f }
+}
+
+// ------------------------------------------------------------------ finding a match in the TV guide
+
+private val MARKS = Regex("\\p{Mn}+")
+private val NOT_WORD = Regex("[^a-z0-9]+")
+
+/** Lower case, no accents, no punctuation: "Bayern München" → "bayern munchen". */
+fun plain(text: String): String =
+    NOT_WORD.replace(MARKS.replace(Normalizer.normalize(text, Normalizer.Form.NFD), "").lowercase(), " ").trim()
+
+/**
+ * How guides (French ones above all) write the clubs the data provider names differently.
+ * Key: the provider's name once [plain]; value: what to look for, separated by "|".
+ * A term of five letters or more also matches as the start of a word ("barcelon" finds Barcelone and Barcelona).
+ */
+private val ALIASES: Map<String, List<String>> = mapOf(
+    "paris saint germain" to "paris saint germain|paris sg|psg|paris", "marseille" to "marseille|om", "lyon" to "lyon|ol",
+    "saint etienne" to "saint etienne|st etienne|asse", "stade rennais" to "rennes|rennais", "rennes" to "rennes|rennais",
+    "stade brestois 29" to "brest", "lille" to "lille|losc", "le havre" to "havre", "paris fc" to "paris fc",
+    "real madrid" to "real madrid|r madrid", "atletico madrid" to "atletico|atleti", "barcelona" to "barcelon|barca",
+    "athletic club" to "athletic bilbao|bilbao|athletic club", "real sociedad" to "sociedad", "real betis" to "betis",
+    "sevilla" to "sevill", "valencia" to "valenc", "celta vigo" to "celta|vigo", "mallorca" to "mallorca|majorque",
+    "rayo vallecano" to "rayo|vallecano", "alaves" to "alaves", "espanyol" to "espanyol", "villarreal" to "villarreal",
+    "girona" to "girona|gerone", "osasuna" to "osasuna", "getafe" to "getafe", "racing santander" to "santander",
+    "deportivo la coruna" to "deportivo|corogne|coruna",
+    "manchester city" to "manchester city|man city|city", "manchester united" to "manchester united|man united|man utd|manchester utd",
+    "tottenham" to "tottenham|spurs", "wolves" to "wolves|wolverhampton", "nottingham forest" to "nottingham|forest",
+    "aston villa" to "aston villa|villa", "crystal palace" to "crystal palace|palace", "west ham" to "west ham",
+    "newcastle" to "newcastle", "brighton" to "brighton", "leeds" to "leeds",
+    "bayern munchen" to "bayern", "borussia dortmund" to "dortmund", "bayer leverkusen" to "leverkusen",
+    "borussia monchengladbach" to "gladbach|monchengladbach", "eintracht frankfurt" to "frankfurt|francfort",
+    "1 fc koln" to "koln|cologne", "fsv mainz 05" to "mainz|mayence", "sc freiburg" to "freiburg|fribourg",
+    "werder bremen" to "bremen|breme|werder", "vfb stuttgart" to "stuttgart", "rb leipzig" to "leipzig",
+    "union berlin" to "union berlin", "vfl wolfsburg" to "wolfsburg", "1899 hoffenheim" to "hoffenheim",
+    "fc augsburg" to "augsburg|augsbourg", "hamburger sv" to "hamburg|hambourg", "fc st pauli" to "pauli",
+    "sc paderborn 07" to "paderborn", "1 fc heidenheim" to "heidenheim",
+    "inter" to "inter", "ac milan" to "ac milan|milan ac|milan", "juventus" to "juventus|juve", "napoli" to "napoli|naples",
+    "as roma" to "roma|rome", "lazio" to "lazio", "fiorentina" to "fiorentina|florence", "atalanta" to "atalanta|bergame",
+    "bologna" to "bologn", "genoa" to "genoa|genes", "torino" to "torino", "hellas verona" to "veron", "venezia" to "venezia|venise",
+    "club brugge kv" to "brugge|bruges", "sporting cp" to "sporting", "fc porto" to "porto", "benfica" to "benfica",
+    "psv eindhoven" to "psv|eindhoven", "red bull salzburg" to "salzburg|salzbourg", "fc copenhagen" to "copenhag",
+    "slavia praha" to "slavia", "sparta praha" to "sparta", "fk crvena zvezda" to "etoile rouge|crvena|red star",
+    "shakhtar donetsk" to "shakhtar|chakhtior", "olympiakos piraeus" to "olympiakos|olympiacos", "dinamo zagreb" to "zagreb",
+    "bodo glimt" to "bodo|glimt",
+).mapValues { it.value.split('|') }
+
+/** Words too common in club names to identify one. */
+private val GENERIC = setOf(
+    "fc", "cf", "ac", "as", "sc", "ss", "us", "rc", "cd", "ud", "sv", "kv", "fk", "sk", "bk", "if", "afc", "vfl", "vfb", "tsg", "fsv", "bsc",
+    "club", "real", "athletic", "atletico", "sporting", "united", "city", "olympique", "racing", "stade", "union", "saint",
+    "de", "del", "la", "le", "les", "the", "and", "calcio", "football", "town", "rovers", "wanderers", "hotspur", "albion",
+)
+
+/** The terms that, found in a programme's text, mean it is about [team]. */
+fun teamTerms(team: String): List<String> {
+    val name = plain(team)
+    ALIASES[name]?.let { return it }
+    val words = name.split(' ').filter { it.length >= 4 && it !in GENERIC && !it.all(Char::isDigit) }
+    return words.ifEmpty { listOf(name) }
+}
+
+private fun hasTerm(text: String, term: String): Boolean {
+    var i = text.indexOf(term)
+    while (i >= 0) {
+        val startsWord = i == 0 || text[i - 1] == ' '
+        val end = i + term.length
+        val endsWord = end == text.length || text[end] == ' '
+        // Long terms may be word stems; short ones ("om", "city", "roma") must be the whole word.
+        if (startsWord && (endsWord || term.length >= 5)) return true
+        i = text.indexOf(term, i + 1)
+    }
+    return false
+}
+
+/** [plainText] must already be [plain]. */
+fun mentions(plainText: String, team: String): Boolean = teamTerms(team).any { hasTerm(plainText, it) }
+
+/** True when [p] can be the live coverage of a match kicking off at [kickoff]: it must span most of the game. */
+fun spansMatch(start: Long, end: Long, kickoff: Long): Boolean =
+    start <= kickoff + 10 * 60_000L && start >= kickoff - 3 * 3600_000L && end >= kickoff + 75 * 60_000L
+
+/**
+ * True when [p] is the live broadcast of [f]: on air for the match and naming both clubs. The time test
+ * is what keeps out a half-hour documentary on "Toulouse-Lautrec in Paris" on the night of Toulouse–Paris.
+ */
+fun broadcasts(p: Prog, f: Fixture): Boolean {
+    if (!spansMatch(p.start, p.end, f.kickoff)) return false
+    val text = plain(p.title + " " + p.desc.orEmpty())
+    return mentions(text, f.home.name) && mentions(text, f.away.name)
+}
+
+/** Which of several versions of one channel to tune to: Full HD, then HD, the plain one, 4K (heavy), SD. Backups last of their kind. */
+fun quality(name: String): Int {
+    val t = tokens(name)
+    val rank = when {
+        "fhd" in t -> 0
+        "fhd+" in t || "fhd++" in t -> 1
+        "hd" in t -> 2
+        "4k" in t || "uhd" in t || "hevc" in t -> 6
+        "sd" in t -> 8
+        "low" in t -> 10
+        else -> 4
+    }
+    return if ("bkp" in t) rank + 1 else rank
+}
+
+// ------------------------------------------------------------------ who shows it, according to a TV listing
+
+/** One line of a football TV listing: a match and the broadcasters announced for it. */
+data class TvListing(val kickoff: Long, val teams: String, val broadcasters: List<String>, val competition: String?)
+
+private val EVENT = Regex("""itemtype="https://schema\.org/SportsEvent">(.*?)</div>""", RegexOption.DOT_MATCHES_ALL)
+private val EVENT_TIME = Regex("""itemprop="startDate" content="(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})""")
+private val EVENT_NAME = Regex("""itemprop="name">([^<]+)<""")
+private val EVENT_CHANNEL = Regex("""alt="match (.*?) foot programme""")
+private val EVENT_COMPETITION = Regex("""class="ap">\s*<a[^>]*>([^<]+)</a>""")
+private val ENTITY = Regex("&(#\\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);")
+private val NAMED = mapOf("amp" to "&", "nbsp" to " ", "eacute" to "é", "egrave" to "è", "ecirc" to "ê", "agrave" to "à", "acirc" to "â",
+    "ccedil" to "ç", "iuml" to "ï", "icirc" to "î", "ocirc" to "ô", "ugrave" to "ù", "ucirc" to "û", "uuml" to "ü", "rsquo" to "'", "middot" to "·")
+
+private fun unescape(s: String): String = ENTITY.replace(s) { m ->
+    val e = m.groupValues[1]
+    when {
+        e.startsWith("#x") -> e.drop(2).toIntOrNull(16)?.toChar()?.toString()
+        e.startsWith("#") -> e.drop(1).toIntOrNull()?.toChar()?.toString()
+        else -> NAMED[e]
+    } ?: m.value
+}
+
+/**
+ * Reads footao.tv's programme page: each match is a schema.org SportsEvent with its start time (French
+ * time), "Home · Away", and one logo per broadcaster whose alt text names it.
+ */
+fun parseFootao(html: String): List<TvListing> {
+    val paris = TimeZone.getTimeZone("Europe/Paris")
+    return EVENT.findAll(html).mapNotNull { m ->
+        val block = m.groupValues[1]
+        val t = EVENT_TIME.find(block)?.groupValues?.drop(1)?.map { it.toInt() } ?: return@mapNotNull null
+        val name = EVENT_NAME.find(block)?.groupValues?.get(1)?.let(::unescape)?.trim() ?: return@mapNotNull null
+        val cal = java.util.Calendar.getInstance(paris).apply { clear(); set(t[0], t[1] - 1, t[2], t[3], t[4]) }
+        TvListing(
+            kickoff = cal.timeInMillis,
+            teams = name,
+            broadcasters = EVENT_CHANNEL.findAll(block).map { unescape(it.groupValues[1]).trim() }.filter { it.isNotEmpty() }.distinct().toList(),
+            competition = EVENT_COMPETITION.find(block)?.groupValues?.get(1)?.let(::unescape)?.trim(),
+        )
+    }.toList()
+}
+
+/** The listing line for [f], if the listing has it: same evening, both clubs named. */
+fun List<TvListing>.forFixture(f: Fixture): TvListing? = firstOrNull { l ->
+    kotlin.math.abs(l.kickoff - f.kickoff) <= 30 * 60_000L && plain(l.teams).let { mentions(it, f.home.name) && mentions(it, f.away.name) }
+}
+
+private val BRACKETS = Regex("\\([^)]*\\)")
+private val NOT_NAME = Regex("[^a-z0-9+]+")
+private val QUALITY_WORDS = setOf("low", "sd", "hd", "fhd", "fhd+", "fhd++", "uhd", "4k", "hevc", "h265", "hdr", "bkp")
+private val FILLER = setOf("la", "le", "chaine", "tv")
+
+/** Lower-case words of a channel or broadcaster name, accents gone, "+" kept ("Ligue 1+" is not "Ligue 1"). */
+fun tokens(name: String): List<String> =
+    NOT_NAME.replace(MARKS.replace(Normalizer.normalize(BRACKETS.replace(name, " "), Normalizer.Form.NFD), "").lowercase(), " ").trim().split(' ').filter { it.isNotEmpty() }
+
+/** What is left of a name once quality marks and filler are gone: "LIGUE 1+ LA CHAINE FHD" and "Ligue 1+" both give "ligue 1+". */
+fun station(name: String): String = tokens(name).filter { it !in QUALITY_WORDS && it !in FILLER }.joinToString(" ")
+
+private val EXTRA_FEED = Regex("^ligue 1\\+ add (\\d+)$")
+private val COMPETITION_WORDS = listOf("liga" to listOf("laliga", "liga"), "serie a" to listOf("serie"), "bundesliga" to listOf("bundesliga"), "premier" to listOf("premier"), "ligue 1" to listOf("ligue"))
+
+/**
+ * The channels of [pool] (the user's own-country channels, with their folder name) that a listing means by
+ * [broadcaster]. Exact station names first ("beIN SPORTS 3", "Canal+ Foot", "Ligue 1+"). Two announcements
+ * don't name a channel and get the likely candidates instead: the extra Ligue 1+ feeds ("add. 3" → the
+ * "MATCH 3" event channel of the Ligue 1 folder) and plain "DAZN" (the DAZN event channels of that competition).
+ */
+fun channelsFor(broadcaster: String, competition: String?, pool: List<Pair<Channel, String>>): List<Channel> {
+    val wanted = station(broadcaster)
+    if (wanted.isEmpty()) return emptyList()
+    val exact = pool.filter { station(it.first.name) == wanted }.map { it.first }
+    if (exact.isNotEmpty()) return exact.sortedBy { quality(it.name) }
+    EXTRA_FEED.find(wanted)?.let { m ->
+        val n = m.groupValues[1].toInt()
+        val feeds = pool.filter { "ligue 1" in plain(it.second) }
+        return listOf(n, n - 1).flatMap { k -> feeds.filter { station(it.first.name) == "match $k" }.map { it.first }.sortedBy { quality(it.name) } }
+    }
+    if (wanted == "dazn") {
+        val words = COMPETITION_WORDS.firstOrNull { plain(competition.orEmpty()).contains(it.first) }?.second ?: return emptyList()
+        return pool.map { it.first }.filter { c -> tokens(c.name).let { t -> "dazn" in t && words.any { it in t } } }.sortedBy { quality(it.name) }.take(6)
+    }
+    return emptyList()
+}
+
+// ------------------------------------------------------------------ the hub
+
+/**
+ * Football: today's and tomorrow's matches in the followed competitions (from API-Football, with the
+ * user's own free key), which of the user's channels shows each one (from the provider's guide), and
+ * the details of a match while it is watched.
+ *
+ * The free plan allows 100 calls a day, so everything is cached and nothing polls faster than it must:
+ * a day's fixtures are one call, a match's events + statistics + line-ups are one call.
+ */
+class Football(private val repo: Repo, private val scope: CoroutineScope, private val cacheDir: File) {
+    var fixtures by mutableStateOf(emptyList<Fixture>())
+        private set
+
+    /** Fixture id → the user's channels showing it, best first. */
+    var channels by mutableStateOf(emptyMap<Int, List<Channel>>())
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    /** Calls left today, as last reported by the API. */
+    var remaining by mutableStateOf<Int?>(null)
+        private set
+
+    /** Fixture id → the broadcasters a TV listing announces for it ("Ligue 1+", "DAZN"…), channel or not. */
+    var announced by mutableStateOf(emptyMap<Int, List<String>>())
+        private set
+
+    /** What the guide scan is doing, for the hub's header. */
+    var guideNote by mutableStateOf("")
+        private set
+
+    /** League tables and top scorers by competition code, from football-data.org. */
+    val tables = mutableStateMapOf<String, List<TableRow>>()
+    val scorers = mutableStateMapOf<String, List<ScorerRow>>()
+    var tablesError by mutableStateOf<String?>(null)
+        private set
+    private val tablesLoadedAt = HashMap<String, Long>()
+    val hasTablesKey get() = repo.prefs.footballDataKey.isNotBlank()
+
+    /** Bumped whenever new match details arrive, so the screens reading [detail] redraw. */
+    var detailVersion by mutableIntStateOf(0)
+        private set
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    /** Called when a followed match's score goes up between two readings of the list: the fixture, and whether the home side scored. */
+    var onGoal: ((Fixture, Boolean) -> Unit)? = null
+
+    private val previews = HashMap<Int, Preview>()
+    private val previewAsked = HashSet<Int>()
+    private val snapshots = HashMap<Int, ArrayDeque<Pair<Long, MatchDetail>>>()
+    private val detailAsked = HashMap<Int, Long>()
+    private val detailBusy = HashSet<Int>()
+
+    /** When a match's statistics were last read in full (from the service, or from disk for a finished one). */
+    private val fullAt = HashMap<Int, Long>()
+
+    /**
+     * A day's fixtures as held in memory; [at] is when the service was last asked for that day.
+     * [fromScores]: made from the scores service because API-Football couldn't be asked; replaced as soon as it can.
+     */
+    private class DayList(val at: Long, var list: List<Fixture>, val fromScores: Boolean = false)
+    private val days = HashMap<String, DayList>()
+    private val dayAsked = HashMap<String, Long>()
+    private val dayError = HashMap<String, String>()
+    private var shownDays = emptyList<String>()
+
+    /** Matches that left the list of matches in play, and when: over, with a result still to confirm. */
+    private val ended = HashMap<Int, Long>()
+    private var liveAt = 0L
+    private var liveJob: Job? = null
+    private var listingsTried = 0L
+
+    /** When API-Football last gave a reading of each match: for a while, it knows better than the scores service. */
+    private val apiAt = HashMap<Int, Long>()
+
+    /** The matches API-Football itself has reported in play: only those can be told over by its live list. */
+    private val apiLive = HashSet<Int>()
+    private val marks = mutableStateMapOf<Int, ClockMark>()
+
+    /** The time the clocks on screen are worked out for; moved on by [tick]. */
+    private var clockNow by mutableStateOf(System.currentTimeMillis())
+    fun tick(now: Long) { clockNow = now }
+
+    /** The clock of [f] as it stands now: its minute keeps running between two readings (see [runningClock]). */
+    fun clock(f: Fixture): String = if (f.status in RUNNING_CODES) runningClock(f, marks[f.id], clockNow) else f.clock
+
+    /** Notes a reading of [f] that API-Football just gave. */
+    private fun mark(f: Fixture, at: Long) {
+        apiAt[f.id] = at
+        if (f.live) apiLive += f.id
+        val minute = f.elapsed
+        if (f.status in RUNNING_CODES && minute != null) marks[f.id] = ClockMark(f.status, minute, at) else marks.remove(f.id)
+    }
+
+    /** In play with no reading of the clock for the period being played. */
+    private fun clockMissing(f: Fixture) = f.status in RUNNING_CODES && marks[f.id]?.status != f.status
+
+    /** The matches the scores service (football-data.org) follows too: their scores cost no API-Football call. */
+    private var scoreCovered = emptySet<Int>()
+    private var scoresAt = 0L
+    private var lines = emptyList<ScoreLine>()
+
+    /** A stand-in fixture's id → the real one, once API-Football has given the day's list. */
+    private val aliases = HashMap<Int, Int>()
+
+    /** The id API-Football knows a match by: [id] itself, unless it was a stand-in that has since been replaced. */
+    private fun real(id: Int): Int = if (id < 0) aliases[id] ?: id else id
+
+    /** True when today's API-Football allowance is used up: until it comes back, only scores are known. */
+    val exhausted: Boolean
+        get() {
+            remaining // read: recompose when the count moves
+            return hasKey && budgetLeft() <= 0
+        }
+
+    /** Sets [error], except for "the allowance is used up": that is not a fault, the screens say it their own way. */
+    private fun report(e: Exception) {
+        error = if (budgetLeft() <= 0) null else e.message ?: e.javaClass.simpleName
+    }
+    private var scheduleAt = 0L
+    private var scoresJob: Job? = null
+    private var scanTried = 0L
+    private var matchedFor: Any? = null
+    private var byGuideId = emptyMap<String, List<Int>>()
+
+    /** Fixture id → guide ids of the channels listing it, from the last scan of the guide. */
+    private var found = emptyMap<Int, Set<String>>()
+    private var scannedFor = emptySet<Int>()
+    private var scannedAt = 0L
+    private var listings = emptyList<TvListing>()
+    private var listingsAt = 0L
+    private var byChannel = emptyMap<String, List<Int>>()
+    private var job: Job? = null
+
+    val hasKey get() = repo.prefs.footballKey.isNotBlank()
+
+    private val budgetLock = Any()
+
+    /** The clubs the viewer follows: their matches come first, and are reminded of. */
+    var favourites by mutableStateOf(emptyList<FavouriteTeam>())
+        private set
+
+    init {
+        // What is left of today's allowance is known without asking: Tuner counts its own calls.
+        scope.launch {
+            val (left, clubs) = withContext(Dispatchers.IO) { budgetLeft() to decodeFavourites(repo.prefs.favouriteTeams) }
+            remaining = left
+            favourites = clubs
+        }
+    }
+
+    fun isFavourite(t: Team): Boolean = favourites.any { isTeam(it, t) }
+
+    /** True when one of the followed clubs plays in [f]. */
+    fun ours(f: Fixture): Boolean = favourites.isNotEmpty() && (isFavourite(f.home) || isFavourite(f.away))
+
+    /** Follows [t], or stops following it. True when it is followed from now on. */
+    fun toggleFavourite(t: Team): Boolean {
+        val had = favourites.filter { isTeam(it, t) }
+        keepFavourites(if (had.isNotEmpty()) favourites - had.toSet() else favourites + FavouriteTeam(t.id, t.name, t.logo))
+        return had.isEmpty()
+    }
+
+    fun unfollow(fav: FavouriteTeam) = keepFavourites(favourites - fav)
+
+    private fun keepFavourites(list: List<FavouriteTeam>) {
+        favourites = list
+        repo.prefs.favouriteTeams = encodeFavourites(list)
+    }
+
+    /** Ties a followed club's two identities together, once both services list one of its matches ([f] and [line] are the same match). */
+    private fun learn(f: Fixture, line: ScoreLine) {
+        if (favourites.isEmpty() || f.id < 0) return
+        var changed = false
+        val next = favourites.map { fav ->
+            val (team, alias) = when {
+                isTeam(fav, f.home) || (fav.id <= 0 && sameClub(fav.name, line.homeName)) -> f.home to line.homeName
+                isTeam(fav, f.away) || (fav.id <= 0 && sameClub(fav.name, line.awayName)) -> f.away to line.awayName
+                else -> return@map fav
+            }
+            if (fav.id == team.id && fav.alias == alias) fav
+            else { changed = true; fav.copy(id = team.id, name = team.name, logo = team.logo ?: fav.logo, alias = alias) }
+        }
+        if (changed) keepFavourites(next)
+    }
+
+    /**
+     * The followed clubs' match to put forward: the one being played, else the next one to come, as far
+     * ahead as either service has listed (a match the scores service alone knows of has a negative number).
+     */
+    fun nextOurs(now: Long): Fixture? {
+        if (favourites.isEmpty()) return null
+        val known = fixtures.filter { ours(it) && !it.settled && now < it.kickoff + 200 * MINUTE }
+        known.filter { inPlay(it, now) }.minByOrNull { it.kickoff }?.let { return it }
+        known.minByOrNull { it.kickoff }?.let { return it }
+        return lines.asSequence().filter { it.status == "NS" && it.kickoff > now }.map(::fixtureOf).filter { ours(it) }.minByOrNull { it.kickoff }
+    }
+
+    private fun utcDay(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
+
+    /** Calls Tuner may still make today. The service counts by UTC day, and so does this. */
+    private fun budgetLeft(): Int = synchronized(budgetLock) {
+        if (repo.prefs.footballCallsDay != utcDay()) DAILY_CAP else (DAILY_CAP - repo.prefs.footballCalls).coerceAtLeast(0)
+    }
+
+    /**
+     * Takes one call out of today's allowance, or refuses. This is the guarantee that the free plan's 100 a
+     * day is never exceeded: every request to the service goes through here first, the count survives
+     * restarts, and the cap sits a few below 100 in case the key is also used somewhere else.
+     */
+    private fun spend(kind: String): Boolean = synchronized(budgetLock) {
+        val today = utcDay()
+        if (repo.prefs.footballCallsDay != today) { repo.prefs.footballCallsDay = today; repo.prefs.footballCalls = 0; repo.prefs.footballCallKinds = "" }
+        if (repo.prefs.footballCalls >= DAILY_CAP) return false
+        repo.prefs.footballCalls = repo.prefs.footballCalls + 1
+        // What each call was for is kept too, so that "where did they go?" has an answer (Settings › Football).
+        val kinds = kindsOf(repo.prefs.footballCallKinds)
+        kinds[kind] = (kinds[kind] ?: 0) + 1
+        repo.prefs.footballCallKinds = kinds.entries.joinToString(",") { "${it.key}=${it.value}" }
+        true
+    }
+
+    private fun kindsOf(text: String): LinkedHashMap<String, Int> =
+        text.split(',').mapNotNull { p -> p.split('=').takeIf { it.size == 2 }?.let { it[0] to (it[1].toIntOrNull() ?: 0) } }.toMap(LinkedHashMap())
+
+    /** Tuner's own calls today, by what they were for: "2 day lists · 3 live scores · 9 match readings · 1 form guide". */
+    fun callsToday(): String {
+        remaining // read: recompose after each call
+        if (repo.prefs.footballCallsDay != utcDay()) return ""
+        val kinds = kindsOf(repo.prefs.footballCallKinds)
+        fun n(key: String, one: String, many: String) = kinds[key]?.takeIf { it > 0 }?.let { "$it ${if (it == 1) one else many}" }
+        return listOfNotNull(
+            n("lists", "day list", "day lists"), n("live", "look at the live scores", "looks at the live scores"),
+            n("match", "match reading", "match readings"), n("form", "form guide", "form guides"),
+        ).joinToString(" · ")
+    }
+
+    /**
+     * Brings the fixtures, the TV listing and the guide scan up to date. Cheap to call often: everything is
+     * held in memory and on disk, and the service is only asked when [needsCall] finds a reason to.
+     * [results] is true when somebody is looking at scores (the hub): only then are results worth a call.
+     */
+    fun refresh(results: Boolean = true) {
+        if (!hasKey || job?.isActive == true) return
+        job = scope.launch {
+            loading = fixtures.isEmpty()
+            try {
+                val now = System.currentTimeMillis()
+                // Today, tomorrow, and last night's results.
+                val dates = listOf(day(now), day(now + DAY), day(now - DAY))
+                // What is held first, then what the scores service (no daily limit) can add to it; only then is it
+                // decided whether a day's list is worth one of API-Football's calls.
+                dates.forEach { held(it) }
+                shownDays = dates
+                publish()
+                // A schedule grown old is checked there too, a few times a day at most.
+                val stale = dates.any { d -> days[d]?.let { h -> now - h.at > 12 * HOUR && h.list.any { !it.settled && it.kickoff > now } } == true }
+                if (stale && now - scheduleAt > 4 * HOUR) { scheduleAt = now; syncScores(5 * MINUTE, always = true) } else if (results) syncScores(MINUTE)
+                var failure: IOException? = null
+                for ((i, d) in dates.withIndex()) {
+                    try { dayList(d, results) } catch (e: IOException) { if (i == 0) failure = e }
+                }
+                // What API-Football couldn't give (allowance used up, or unreachable), the scores service does:
+                // the matches, their state and their score, without statistics.
+                if (hasTablesKey && dates.any { days[it]?.fromScores != false }) {
+                    syncScores(2 * MINUTE, always = true)
+                    standIn(dates)
+                }
+                publish()
+                failure?.let { if (days[dates[0]] == null) throw it }
+                error = null
+                // Who shows what: a French TV listing first (it knows the channel even when the guide doesn't)…
+                if (now - listingsAt > 3 * HOUR && now - listingsTried > 10 * MINUTE) {
+                    listingsTried = now
+                    withContext(Dispatchers.IO) { runCatching { loadListings() } }.onSuccess { listings = it; listingsAt = System.currentTimeMillis() }
+                }
+                val ids = fixtures.mapTo(HashSet()) { it.id }
+                rematch(ids)
+                // …then the guide, read again when the fixtures change (a new day) or it has grown old.
+                if (ids.isNotEmpty() && (ids != scannedFor || now - scannedAt > 6 * HOUR) && now - scanTried > 10 * MINUTE) {
+                    scanTried = now
+                    guideNote = "Reading your guide to find the channels…"
+                    val list = fixtures
+                    val scan = withContext(Dispatchers.IO) { runCatching { scanGuide(list) } }
+                    scan.onSuccess { found = it; scannedFor = ids; scannedAt = System.currentTimeMillis(); guideNote = "" }
+                        .onFailure { guideNote = "Your guide couldn't be read (${it.message ?: it.javaClass.simpleName})" }
+                    rematch(ids)
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                // With the allowance used up and the scores service filling in, there is nothing wrong to report.
+                error = if (budgetLeft() <= 0 && fixtures.isNotEmpty()) null else e.message ?: e.javaClass.simpleName
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    /** Works out the channels again, but only when something it depends on has changed. */
+    private suspend fun rematch(ids: Set<Int>) {
+        val key = listOf(ids, listingsAt, scannedAt, System.identityHashCode(repo.library))
+        if (key == matchedFor) return
+        match()
+        matchedFor = key
+    }
+
+    private fun day(millis: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+
+    /** One day's fixtures: from memory, else from disk, else (or when [needsCall] says so) from the service, one call. */
+    private suspend fun held(date: String): DayList? = days[date] ?: withContext(Dispatchers.IO) {
+        val file = File(cacheDir, "football-$date.json")
+        if (file.exists()) runCatching { DayList(file.lastModified(), json.decodeFromString<List<Fixture>>(file.readText())) }.getOrNull() else null
+    }?.also { days[date] = it }
+
+    /** Fills the days API-Football gave nothing for with what the scores service last said. */
+    private fun standIn(dates: List<String>) {
+        if (scoresAt == 0L) return
+        for (date in dates) {
+            if (days[date]?.fromScores == false) continue
+            val list = lines.filter { day(it.kickoff) == date }.map(::fixtureOf)
+                .sortedWith(compareBy({ it.kickoff }, { COMPETITIONS.keys.indexOf(it.leagueId) }))
+            days[date] = DayList(0, list, fromScores = true)
+        }
+    }
+
+    private suspend fun dayList(date: String, results: Boolean): List<Fixture> {
+        val file = File(cacheDir, "football-$date.json")
+        val held = held(date)
+        val now = System.currentTimeMillis()
+        if (held != null && !held.fromScores && !dayListDue(held.list, held.at, now, results, ended, scoreCovered)) return held.list
+        // A stand-in list is replaced as soon as API-Football can be asked again, and not before.
+        if (held?.fromScores == true && budgetLeft() <= 0) return held.list
+        if (held == null && budgetLeft() <= 0) throw ProviderException("Today's free calls to API-Football are used up. They come back at ${resetTime()}.")
+        // Whatever the reason, never twice in ten minutes for the same day.
+        if (now - (dayAsked[date] ?: 0) < 10 * MINUTE) return held?.list ?: throw ProviderException(dayError[date] ?: "Fixtures couldn't be loaded")
+        dayAsked[date] = now
+        return try {
+            val list = withContext(Dispatchers.IO) {
+                parseFixtures(call("fixtures", "date" to date, "timezone" to TimeZone.getDefault().id)).also { list ->
+                    file.writeText(json.encodeToString(list))
+                    cacheDir.listFiles { f -> OLD_FILES.any { f.name.startsWith(it) } && f.lastModified() < System.currentTimeMillis() - 3 * DAY }?.forEach { it.delete() }
+                }
+            }
+            val before = held?.list.orEmpty().associateBy { it.id }
+            val read = System.currentTimeMillis()
+            list.forEach { f -> before[f.id]?.let { goals(it, f) }; ended.remove(f.id); mark(f, read) }
+            // Whatever was open on a stand-in fixture carries on with the real one.
+            if (held?.fromScores == true) list.forEach { f -> scoreFor(f, lines)?.let { aliases[-it.id] = f.id } }
+            days[date] = DayList(System.currentTimeMillis(), list)
+            list
+        } catch (e: IOException) {
+            dayError[date] = e.message ?: "Fixtures couldn't be loaded"
+            held?.list ?: throw e // yesterday's news beats none
+        }
+    }
+
+    /** Puts the days on screen together, in kick-off order. */
+    private fun publish() {
+        fixtures = shownDays.flatMap { days[it]?.list.orEmpty() }.distinctBy { it.id }.sortedBy { it.kickoff }
+    }
+
+    /** Takes a fresher reading of some matches into the lists on screen. Returns the days that changed. */
+    private fun absorb(fresh: List<Fixture>): List<String> {
+        if (fresh.isEmpty()) return emptyList()
+        val byId = fresh.associateBy { it.id }
+        val changed = ArrayList<String>()
+        for ((date, d) in days) {
+            if (d.list.none { it.id in byId }) continue
+            d.list = d.list.map { old -> byId[old.id]?.also { goals(old, it) } ?: old }
+            changed += date
+        }
+        publish()
+        return changed
+    }
+
+    /**
+     * Scores and results from football-data.org, unless that was done less than [maxAge] ms ago: it has no
+     * daily limit (ten requests a minute), so whatever it can say is not asked of API-Football. One request
+     * covers every competition it shares with the hub, three days of them.
+     */
+    fun refreshScores(maxAge: Long) {
+        if (scoresJob?.isActive == true || job?.isActive == true) return
+        scoresJob = scope.launch { syncScores(maxAge) }
+    }
+
+    private suspend fun syncScores(maxAge: Long, always: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!hasTablesKey || now - scoresAt < maxAge) return
+        // Nothing to learn while every match is either over and settled or still to come ([always]: except its kick-off time).
+        if (!always && fixtures.none { (!it.settled && now >= it.kickoff) || it.id in ended }) return
+        scoresAt = now
+        try {
+            val lines = withContext(Dispatchers.IO) {
+                val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+                val url = "https://api.football-data.org/v4/matches?dateFrom=${day.format(Date(now - 2 * DAY))}&dateTo=${day.format(Date(now + 3 * DAY))}"
+                repo.http.newCall(Request.Builder().url(url).header("X-Auth-Token", repo.prefs.footballDataKey).build()).execute().use { res ->
+                    if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
+                    parseScoreLines(json.parseToJsonElement(res.body?.string().orEmpty()) as JsonObject)
+                }
+            }
+            val at = System.currentTimeMillis()
+            this.lines = lines
+            standIn(shownDays.filter { days[it]?.fromScores == true })
+            val covered = HashSet<Int>()
+            val fresh = fixtures.mapNotNull { f ->
+                val line = scoreFor(f, lines) ?: return@mapNotNull null
+                covered += f.id
+                learn(f, line)
+                mergeScore(f, line, apiFresh = at - (apiAt[f.id] ?: 0) < 3 * MINUTE, provisional = f.id in ended)
+            }
+            scoreCovered = covered
+            fresh.filter { it.settled }.forEach { ended.remove(it.id) }
+            val changed = absorb(fresh)
+            // Kept on disk too (with the date of the last real list), so that a restart doesn't ask API-Football for results already known.
+            if (changed.isNotEmpty()) withContext(Dispatchers.IO) {
+                for (date in changed) runCatching {
+                    val d = days[date]?.takeIf { !it.fromScores } ?: return@runCatching
+                    val file = File(cacheDir, "football-$date.json")
+                    file.writeText(json.encodeToString(d.list))
+                    file.setLastModified(d.at)
+                }
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            // The scores service is a bonus: without it, API-Football is asked as before.
+            scoreCovered = emptySet()
+        }
+    }
+
+    /** Reports the goals a new reading reveals, for a match in play (an old result catching up is no news). */
+    private fun goals(old: Fixture, new: Fixture) {
+        if (!new.live) return
+        if ((new.homeGoals ?: 0) > (old.homeGoals ?: 0)) onGoal?.invoke(new, true)
+        if ((new.awayGoals ?: 0) > (old.awayGoals ?: 0)) onGoal?.invoke(new, false)
+    }
+
+    /** True while [f] can be on the pitch: from kick-off until well past any extra time, unless known to be over. */
+    fun inPlay(f: Fixture, now: Long = System.currentTimeMillis()): Boolean = !f.settled && now in f.kickoff..f.kickoff + 200 * MINUTE
+
+    /**
+     * Scores, clocks and events of every match in play, in ONE call whatever their number; skipped when that
+     * was done less than [maxAge] ago or when no followed match can be on. It feeds the hub, the summary of
+     * every match panel and the goal alerts at once.
+     */
+    fun refreshLive(maxAge: Long, clock: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!hasKey || liveJob?.isActive == true || fixtures.none { inPlay(it, now) }) return
+        // When the scores service follows every match in play, there is nothing left to ask here, except
+        // ([clock]) the minute of a half whose clock hasn't been read yet: once read, it runs on its own.
+        if (SCORES_ARE_LIVE && hasTablesKey && fixtures.none { inPlay(it, now) && (it.id !in scoreCovered || (clock && clockMissing(it))) }) return
+        val left = budgetLeft()
+        // Further apart as the day's allowance runs down; with little left it is kept for what the viewer opens.
+        val pace = if (left > 50) maxAge else if (left > 30) maxAge * 2 else if (left > 15) maxAge * 4 else return
+        if (now - liveAt < pace) return
+        liveAt = now
+        liveJob = scope.launch {
+            try {
+                val live = withContext(Dispatchers.IO) { parseLive(call("fixtures", "live" to "all", "timezone" to TimeZone.getDefault().id)) }
+                val at = System.currentTimeMillis()
+                val seen = live.mapTo(HashSet()) { it.fixture.id }
+                // A match that was in play and no longer is has ended. The day's list confirms the result later.
+                // (Only for those this service had in play: the scores service may start a match a little early.)
+                val gone = fixtures.filter { it.live && it.id !in seen && it.id in apiLive }.map { it.copy(status = "FT") }
+                gone.forEach { ended[it.id] = at }
+                live.forEach { mark(it.fixture, at) }
+                absorb(live.map { it.fixture } + gone)
+                // What is already known of a match (statistics, line-ups) stays; its score and events move on.
+                for (d in live) keep(d.fixture.id, snapshots[d.fixture.id]?.lastOrNull()?.second?.copy(fixture = d.fixture, events = d.events) ?: d, at)
+                for (f in gone) snapshots[f.id]?.lastOrNull()?.second?.let { keep(f.id, it.copy(fixture = f), at) }
+                detailVersion++
+                error = null
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                report(e)
+            }
+        }
+    }
+
+    private fun keep(id: Int, detail: MatchDetail, at: Long) {
+        val list = snapshots.getOrPut(id) { ArrayDeque() }
+        list.addLast(at to detail)
+        while (list.size > 8) list.removeFirst()
+    }
+
+    private fun call(path: String, vararg query: Pair<String, String>): JsonObject {
+        val base = repo.prefs.footballBase.ifBlank { "https://v3.football.api-sports.io" }.trimEnd('/')
+        val url = "$base/$path".toHttpUrlOrNull()?.newBuilder()?.apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }?.build()
+            ?: throw ProviderException("The football data address isn't valid")
+        val request = Request.Builder().url(url).header("x-apisports-key", repo.prefs.footballKey).build()
+        val kind = when { path == "predictions" -> "form"; query.any { it.first == "live" } -> "live"; query.any { it.first == "id" } -> "match"; else -> "lists" }
+        if (!spend(kind)) {
+            scope.launch { remaining = 0 }
+            throw ProviderException("Today's free calls to API-Football are used up. They come back at ${resetTime()}.")
+        }
+        val response = try {
+            repo.http.newCall(request).execute()
+        } catch (e: IOException) {
+            throw ProviderException("Can't reach the football data service")
+        }
+        response.use { res ->
+            // The service's own count wins when it is lower than ours (the key may be used elsewhere too).
+            val theirs = res.header("x-ratelimit-requests-remaining")?.toIntOrNull()
+            // It counts every use of the key, Tuner's or not: adopt its figure whenever it has seen more calls than we have.
+            if (theirs != null) synchronized(budgetLock) { repo.prefs.footballCalls = maxOf(repo.prefs.footballCalls, 100 - theirs) }
+            val left = minOf(budgetLeft(), theirs ?: Int.MAX_VALUE)
+            scope.launch { remaining = left }
+            val root = runCatching { json.parseToJsonElement(res.body?.string().orEmpty()) as? JsonObject }.getOrNull()
+                ?: throw ProviderException("The football data service sent something unreadable (HTTP ${res.code})")
+            footballError(root)?.let {
+                // The service itself says the day's allowance is gone (the key is used elsewhere too): take its word.
+                if (it.contains("request limit", true)) {
+                    synchronized(budgetLock) { repo.prefs.footballCalls = maxOf(repo.prefs.footballCalls, DAILY_CAP) }
+                    scope.launch { remaining = 0 }
+                }
+                throw ProviderException(it)
+            }
+            return root
+        }
+    }
+
+    /** Local time at which the service's day (UTC) starts again. */
+    fun resetTime(): String {
+        val cal = java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            add(java.util.Calendar.DAY_OF_YEAR, 1); set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+        }
+        return SimpleDateFormat("HH:mm", Locale.US).format(cal.time)
+    }
+
+    // ---------------------------------------------------------------- tables and scorers (football-data.org)
+
+    fun loadTable(code: String) = loadFromFootballData(code, scorers = false)
+    fun loadScorers(code: String) = loadFromFootballData(code, scorers = true)
+
+    /** No daily limit here (ten requests a minute), but tables only change after matches: kept on disk for hours. */
+    private fun loadFromFootballData(code: String, scorers: Boolean) {
+        val what = if (scorers) "scorers" else "standings"
+        val key = "$what-$code"
+        val now = System.currentTimeMillis()
+        // No daily limit on this service: fresh enough to show a table moved by the afternoon's matches.
+        val life = if (scorers) HOUR else 15 * MINUTE
+        if (!hasTablesKey || now - (tablesLoadedAt[key] ?: 0) < life) return
+        tablesLoadedAt[key] = now
+        scope.launch {
+            try {
+                val root = withContext(Dispatchers.IO) {
+                    val file = File(cacheDir, "football-fd-$key.json")
+                    if (file.exists() && System.currentTimeMillis() - file.lastModified() < life) return@withContext json.parseToJsonElement(file.readText()) as JsonObject
+                    val request = Request.Builder().url("https://api.football-data.org/v4/competitions/$code/$what" + if (scorers) "?limit=30" else "")
+                        .header("X-Auth-Token", repo.prefs.footballDataKey).build()
+                    val text = repo.http.newCall(request).execute().use { res ->
+                        val body = res.body?.string().orEmpty()
+                        if (!res.isSuccessful) {
+                            val said = runCatching { (json.parseToJsonElement(body) as JsonObject).str("message") }.getOrNull()
+                            throw ProviderException(if (res.code == 429) "Too many requests in a minute; try again shortly" else said ?: "football-data.org answered HTTP ${res.code}")
+                        }
+                        body
+                    }
+                    file.writeText(text)
+                    json.parseToJsonElement(text) as JsonObject
+                }
+                if (scorers) this@Football.scorers[code] = parseScorers(root) else tables[code] = parseStandings(root)
+                tablesError = null
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                tablesLoadedAt.remove(key)
+                tablesError = e.message ?: e.javaClass.simpleName
+            }
+        }
+    }
+
+    /**
+     * Reads the provider's whole guide (tens of MB, one download kept for six hours) and notes, for each
+     * fixture, the channels with a programme around kick-off that names both clubs. Matches are often
+     * only listed on a foreign sports channel, so every visible channel is looked at; nothing but the
+     * hits is kept in memory.
+     */
+    private fun scanGuide(list: List<Fixture>): Map<Int, Set<String>> {
+        val p = repo.playlist ?: return emptyMap()
+        val url = if (p.isXtream) {
+            "${p.server}/xmltv.php".toHttpUrlOrNull()?.newBuilder()?.addQueryParameter("username", p.user)?.addQueryParameter("password", p.pass)?.build()?.toString()
+        } else p.epgUrl.takeIf { it.isNotBlank() }
+        url ?: return emptyMap()
+        val file = File(cacheDir, "football-guide.xml")
+        if (!file.exists() || System.currentTimeMillis() - file.lastModified() > 6 * HOUR) {
+            try {
+                repo.http.newCall(Request.Builder().url(url).build()).execute().use { res ->
+                    if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
+                    val part = File(cacheDir, file.name + ".part")
+                    res.body!!.byteStream().use { input -> part.outputStream().use { input.copyTo(it, 1 shl 16) } }
+                    if (!part.renameTo(file)) { part.copyTo(file, overwrite = true); part.delete() }
+                }
+            } catch (e: Exception) {
+                if (!file.exists()) throw e
+            }
+        }
+        val wanted = repo.library.visibleChannels.mapNotNullTo(HashSet()) { it.epgId?.takeIf(String::isNotBlank) }
+        val from = list.minOf { it.kickoff } - 3 * HOUR
+        val to = list.maxOf { it.kickoff } + HOUR
+        val out = HashMap<Int, HashSet<String>>()
+        file.inputStream().let(::maybeGunzip).use { input ->
+            val parser = Xml.newPullParser()
+            parser.setInput(input, null)
+            parseXmlTv(parser, wanted, from, to) { id, start, end, title, desc ->
+                // Cheap test first: is any fixture kicking off while this programme is on?
+                if (list.none { spansMatch(start, end, it.kickoff) }) return@parseXmlTv
+                val prog = Prog(start, end, title, desc)
+                for (f in list) if (broadcasts(prog, f)) out.getOrPut(f.id) { HashSet() } += id
+            }
+        }
+        return out
+    }
+
+    /** The football TV listing, fetched at most every three hours and kept on disk between launches. */
+    private fun loadListings(): List<TvListing> {
+        val file = File(cacheDir, "football-listing.html")
+        if (!file.exists() || System.currentTimeMillis() - file.lastModified() > 3 * HOUR) {
+            try {
+                val request = Request.Builder().url(LISTING_URL).header("User-Agent", "Mozilla/5.0 (Linux; Android TV) Tuner").build()
+                repo.http.newCall(request).execute().use { res ->
+                    if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
+                    file.writeText(res.body?.string().orEmpty())
+                }
+            } catch (e: Exception) {
+                if (!file.exists()) throw e
+            }
+        }
+        return parseFootao(file.readText())
+    }
+
+    /** True for the folders of the user's own country ("FR SPORTS (France)", "LIGUE 1+ FRANCE…" on a French TV). */
+    private fun homeFolder(name: String): Boolean {
+        val country = Locale.getDefault().country.ifBlank { "FR" }
+        val words = plain(name).split(' ')
+        return country.lowercase() in words || plain(Locale("", country).getDisplayCountry(Locale.ENGLISH)) in plain(name) ||
+            plain(Locale("", country).displayCountry) in plain(name)
+    }
+
+    /**
+     * Puts together, for each fixture, the user's channels to offer and in which order: first the
+     * channels the TV listing names (own-country broadcasters, found by name: they are suggested even
+     * when the guide says nothing), then the channels whose guide lists the match, own country first.
+     */
+    private suspend fun match() {
+        val list = fixtures
+        if (list.isEmpty()) return
+        val hits = found
+        val tv = listings
+        val lib = repo.library
+        val result = withContext(Dispatchers.Default) {
+            val visible = lib.visibleChannels
+            val folder = { c: Channel -> lib.categoryByKey[c.categoryKey]?.name.orEmpty() }
+            val home = visible.map { it to folder(it) }.filter { homeFolder(it.second) }
+            val pool = home.ifEmpty { visible.map { it to folder(it) } }
+            val homeKeys = home.mapTo(HashSet()) { it.first.key }
+            val byId = visible.filter { !it.epgId.isNullOrBlank() }.groupBy { it.epgId!! }
+            val byFixture = HashMap<Int, List<Channel>>()
+            val names = HashMap<Int, List<String>>()
+            val guideIndex = HashMap<String, ArrayList<Int>>()
+            val channelIndex = HashMap<String, ArrayList<Int>>()
+            for (f in list) {
+                val line = tv.forFixture(f)
+                if (line != null && line.broadcasters.isNotEmpty()) names[f.id] = line.broadcasters
+                // One station often comes in several versions (SD, HD, FHD…): the best of each first, the rest after.
+                val named = line?.broadcasters.orEmpty().map { channelsFor(it, line?.competition ?: f.league, pool) }.filter { it.isNotEmpty() }
+                val ids = hits[f.id].orEmpty()
+                ids.forEach { guideIndex.getOrPut(it) { ArrayList() } += f.id }
+                val listed = ids.mapNotNull { byId[it] }.map { g -> g.sortedBy { quality(it.name) } }
+                    .sortedWith(compareBy({ g -> if (g.any { it.key in homeKeys }) 0 else 1 }, { g -> g.minOf { it.sort } }))
+                val groups = named + listed
+                val ordered = (groups.map { it.first() } + groups.flatMap { it.drop(1) }).distinctBy { it.key }
+                if (ordered.isNotEmpty()) byFixture[f.id] = ordered
+                ordered.forEach { channelIndex.getOrPut(it.key) { ArrayList() } += f.id }
+            }
+            listOf(byFixture, names, guideIndex, channelIndex)
+        }
+        @Suppress("UNCHECKED_CAST")
+        run {
+            channels = result[0] as Map<Int, List<Channel>>
+            announced = result[1] as Map<Int, List<String>>
+            byGuideId = result[2] as Map<String, List<Int>>
+            byChannel = result[3] as Map<String, List<Int>>
+        }
+    }
+
+    /** The match on [ch] around [now], if it is one of the fixtures we follow. */
+    fun fixtureOn(ch: Channel, now: Long): Fixture? {
+        val ids = byChannel[ch.key] ?: ch.epgId?.let { byGuideId[it] } ?: return null
+        return fixtures.firstOrNull { it.id in ids && now in it.kickoff - 20 * MINUTE..it.kickoff + 150 * MINUTE }
+    }
+
+    fun fixture(id: Int): Fixture? = fixtures.firstOrNull { it.id == id } ?: real(id).takeIf { it != id }?.let { r -> fixtures.firstOrNull { it.id == r } }
+
+    /** What is known before kick-off, once [loadPreview] has fetched it. */
+    fun preview(id: Int): Preview? {
+        detailVersion
+        return previews[real(id)]
+    }
+
+    /** One call per match, ever: the answer doesn't change before kick-off and is kept on disk. */
+    fun loadPreview(of: Int) {
+        val id = real(of)
+        // A stand-in fixture has no number API-Football knows; with the allowance used up there is nobody to ask.
+        if (id < 0 || !hasKey || id in previews) return
+        if (budgetLeft() <= 0 && !File(cacheDir, "football-preview-$id.json").exists()) return
+        if (!previewAsked.add(id)) return
+        scope.launch {
+            try {
+                val file = File(cacheDir, "football-preview-$id.json")
+                val preview = withContext(Dispatchers.IO) {
+                    val root = if (file.exists()) json.parseToJsonElement(file.readText()) as JsonObject
+                    else call("predictions", "fixture" to id.toString()).also { file.writeText(it.toString()) }
+                    parsePreview(root)
+                } ?: return@launch
+                previews[id] = preview
+                detailVersion++
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                previewAsked.remove(id)
+                report(e)
+            }
+        }
+    }
+
+    /**
+     * The details of a match for a viewer whose stream runs [delay] ms behind the stadium: data that doesn't
+     * wait would announce every goal before the picture shows it. The newest reading is given when it gives
+     * nothing away (see [revealsNothing]: no goal in the last minutes), else the newest one that is old enough.
+     */
+    fun detail(id: Int, delay: Long): MatchDetail? {
+        detailVersion // read: recompose when new data lands
+        val list = snapshots[real(id)] ?: return null
+        val asOf = System.currentTimeMillis() - delay
+        return list.lastOrNull { it.first <= asOf || revealsNothing(it.second, delay) }?.second
+    }
+
+    /** True once something has been read about [id], shown yet or not. */
+    fun hasReading(id: Int): Boolean {
+        detailVersion
+        return snapshots[real(id)]?.isNotEmpty() == true
+    }
+
+    /** Seconds until [detail] has something to show for a live match just opened. */
+    fun waitFor(id: Int, delay: Long): Int {
+        detailVersion
+        val first = snapshots[real(id)]?.firstOrNull()?.first ?: return (delay / 1000).toInt()
+        return ((first + delay - System.currentTimeMillis()) / 1000).toInt().coerceAtLeast(0)
+    }
+
+    /** True once the line-ups of [id] are in: before kick-off there is nothing else to wait for. */
+    fun lineupsKnown(id: Int): Boolean = snapshots[real(id)]?.lastOrNull()?.second?.let { it.home != null || it.away != null } == true
+
+    /**
+     * Statistics, line-ups and player ratings of one match (one call), unless that was done less than
+     * [minInterval] ms ago. A finished match is read once and then kept on disk. [background] marks the looks
+     * nobody asked for (a match merely being watched): they are the first to go when the allowance runs low.
+     */
+    fun refreshDetail(of: Int, minInterval: Long, background: Boolean = false) {
+        val id = real(of)
+        if (id < 0 || !hasKey || !detailBusy.add(id)) return
+        scope.launch {
+            try {
+                val file = File(cacheDir, "football-detail-$id.json")
+                if (snapshots[id]?.lastOrNull()?.second?.full != true) {
+                    // A finished match read in an earlier session costs nothing.
+                    val stored = withContext(Dispatchers.IO) {
+                        if (file.exists()) runCatching { parseMatchDetail(json.parseToJsonElement(file.readText()) as JsonObject)?.let { it to file.lastModified() } }.getOrNull() else null
+                    }
+                    if (stored != null) {
+                        keep(id, stored.first, stored.second)
+                        fullAt[id] = stored.second
+                        absorb(listOf(stored.first.fixture))
+                        detailVersion++
+                    }
+                }
+                val last = snapshots[id]?.lastOrNull()?.second
+                val now = System.currentTimeMillis()
+                if (budgetLeft() <= 0) return@launch // nobody to ask until the allowance comes back
+                if (last?.full == true && last.fixture.settled) {
+                    // Over and read in full. Ratings are still corrected for a while after the whistle: one last look, later.
+                    val due = last.fixture.kickoff + 150 * MINUTE
+                    if (now < due || (fullAt[id] ?: 0) >= due) return@launch
+                } else {
+                    val asked = detailAsked[id]
+                    val left = budgetLeft()
+                    if (background && left <= 30) return@launch
+                    if (asked != null) {
+                        val base = minInterval.coerceAtMost(DAY)
+                        // Further apart as the day's allowance runs down; near the end, only the first look at a match.
+                        var pace = if (left > 50) base else if (left > 30) base * 2 else if (left > 15) maxOf(base * 3, 6 * MINUTE) else return@launch
+                        // Nothing moves during the break.
+                        if (last?.fixture?.status == "HT") pace = maxOf(pace, 5 * MINUTE)
+                        if (now - asked < pace) return@launch
+                    }
+                }
+                detailAsked[id] = now
+                val (detail, text) = withContext(Dispatchers.IO) {
+                    val root = call("fixtures", "id" to id.toString(), "timezone" to TimeZone.getDefault().id)
+                    parseMatchDetail(root) to root.toString()
+                }
+                detail ?: return@launch
+                val at = System.currentTimeMillis()
+                keep(id, detail, at)
+                fullAt[id] = at
+                mark(detail.fixture, at)
+                ended.remove(id)
+                absorb(listOf(detail.fixture))
+                if (detail.fixture.finished) withContext(Dispatchers.IO) { runCatching { file.writeText(text) } }
+                detailVersion++
+                error = null
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                report(e)
+            } finally {
+                detailBusy.remove(id)
+            }
+        }
+    }
+
+    /** New key or new playlist: start again. */
+    fun reset() {
+        job?.cancel()
+        fixtures = emptyList(); channels = emptyMap(); announced = emptyMap(); byGuideId = emptyMap(); byChannel = emptyMap()
+        found = emptyMap(); scannedFor = emptySet(); scannedAt = 0; listings = emptyList(); listingsAt = 0
+        snapshots.clear(); detailAsked.clear(); fullAt.clear(); previews.clear(); previewAsked.clear(); error = null; remaining = null
+        days.clear(); dayAsked.clear(); dayError.clear(); apiAt.clear(); apiLive.clear(); marks.clear(); scoreCovered = emptySet(); scoresAt = 0; scheduleAt = 0; lines = emptyList(); aliases.clear(); shownDays = emptyList(); ended.clear(); liveAt = 0; matchedFor = null; listingsTried = 0; scanTried = 0
+        cacheDir.listFiles { f -> f.name.startsWith("football-") }?.forEach { it.delete() }
+    }
+
+    private companion object {
+        /** The free plan allows 100 calls a day; Tuner stops at 95. */
+        const val DAILY_CAP = 95
+
+        /** A French listing of football on TV, used only to learn which broadcaster has which match. */
+        const val LISTING_URL = "https://www.footao.tv/"
+        /**
+         * football-data.org's scores replace API-Football's shared "matches in play" call for the competitions
+         * both follow: the viewer would rather have a score a little late than spend the day's calls on it.
+         * API-Football is still asked for the Europa League and whenever the scores service doesn't answer.
+         */
+        const val SCORES_ARE_LIVE = true
+        val OLD_FILES = listOf("football-2", "football-preview-", "football-detail-")
+        const val MINUTE = 60_000L
+        const val HOUR = 60 * MINUTE
+        const val DAY = 24 * HOUR
+    }
+}

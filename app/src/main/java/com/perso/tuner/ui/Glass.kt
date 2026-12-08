@@ -1,0 +1,271 @@
+package com.perso.tuner.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.drawable.BitmapDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.PixelCopy
+import android.view.SurfaceView
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import coil.imageLoader
+import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
+import kotlin.coroutines.resume
+
+/**
+ * Frosted glass without a real backdrop blur, which Android can't do over a video surface.
+ *
+ * A tiny copy (160×90) of whatever is behind the panels is kept here: a frame of the video, or the
+ * still of a movie page. It is blurred once on the CPU (a few thousand pixels) and every panel then
+ * paints its own slice of it, stretched back to full size, under a dark tint. Stretching a blurred
+ * thumbnail *is* the blur, so drawing the panels costs the GPU nothing special.
+ *
+ * Reading a video frame back is the expensive part: about 200 ms on a mid-range TV, during which the
+ * interface can't draw. So frames are only grabbed while the remote is at rest (see [captureVideo]),
+ * and each new one is cross-faded in slowly. To hide that the frame is old, the glass over video is
+ * not opaque: about a fifth of the live picture shows through it.
+ */
+class Glass {
+    /** The "Panel style" setting: glass, or the plain solid panels. */
+    var on by mutableStateOf(true)
+
+    /** The "Glass blur" setting, as a blur radius on the 160-pixel-wide copy: 2 light, 4 medium, 8 strong. */
+    @Volatile
+    var radius = 4
+
+    /** True while live or on-demand video is drawn behind the UI. */
+    var videoBehind by mutableStateOf(false)
+        private set
+
+    fun videoIsBehind(behind: Boolean) {
+        videoBehind = behind
+        if (!behind) clear(VIDEO) // a blurred frame of a picture that is gone would be a lie
+    }
+
+    /** When the last video frame was grabbed; an old one isn't worth starting from. */
+    private var videoFrameAt = 0L
+
+    fun dropStaleVideo() {
+        if (System.currentTimeMillis() - videoFrameAt > 4000) clear(VIDEO)
+    }
+
+    /** Where the 1280×720 stage sits inside the window, in pixels. Written during layout. */
+    var origin = Offset.Zero
+    var stage = IntSize.Zero
+
+    private var previous by mutableStateOf<ImageBitmap?>(null)
+    private var current by mutableStateOf<ImageBitmap?>(null)
+    private var owner: Any? = null
+    private val mix = Animatable(1f)
+
+    /** Cross-fades to a new blurred frame. [by] identifies who supplies frames, so a screen that is leaving can't wipe its successor's. */
+    suspend fun show(by: Any, frame: Bitmap, fadeMillis: Int) {
+        previous = if (owner === by) current else null
+        owner = by
+        if (by === VIDEO) videoFrameAt = System.currentTimeMillis()
+        current = frame.asImageBitmap()
+        mix.snapTo(0f)
+        mix.animateTo(1f, tween(fadeMillis, easing = FastOutSlowInEasing))
+    }
+
+    fun clear(by: Any) {
+        if (owner !== by) return
+        owner = null
+        previous = null
+        current = null
+    }
+
+    /** Paints the panel background for a panel whose top-left corner is at [at] on the stage. */
+    fun draw(scope: DrawScope, at: Offset) = with(scope) {
+        val now = current
+        // With nothing blurred to show: over the soft placeholder art a light tint already reads as
+        // glass; over sharp video it has to be dark to stay readable.
+        if (now == null || stage == IntSize.Zero) {
+            drawRect(if (videoBehind) TINT.copy(alpha = PLAIN) else TINT.copy(alpha = .6f))
+            return
+        }
+        val offset = IntOffset(-at.x.toInt(), -at.y.toInt())
+        val before = previous
+        val t = mix.value
+        // Over video the blurred frame is not opaque: a little of the live picture comes through a dark
+        // veil. The frame is always a few seconds old, so on a cut the panel reacts at once (through
+        // the bleed) and the blur then eases over to the new scene, instead of sitting on stale colours.
+        val solidity = if (videoBehind) SOLIDITY else 1f
+        if (videoBehind) drawRect(TINT.copy(alpha = if (before == null) PLAIN + (VEIL - PLAIN) * t else VEIL))
+        // Two translucent layers that add up to exactly `solidity` at every point of the cross-fade.
+        val top = solidity * t
+        if (before != null && t < 1f) drawImage(before, dstOffset = offset, dstSize = stage, alpha = solidity * (1 - t) / (1 - top), filterQuality = FilterQuality.Low)
+        drawImage(now, dstOffset = offset, dstSize = stage, alpha = top, filterQuality = FilterQuality.Low)
+    }
+
+    companion object {
+        /** Owner token of the frames that come from the video. */
+        val VIDEO = Any()
+        private const val PLAIN = .8f
+        // Together these let about 14 % of the live picture through: enough to register a cut at once,
+        // not enough for an on-screen ticker behind a panel to fight with the panel's own text.
+        private const val VEIL = .34f
+        private const val SOLIDITY = .78f
+        const val W = 160
+        const val H = 90
+        private val TINT = Color(0xFF12161F)
+
+        /** Two passes of a box blur, in place. On 14 400 pixels this takes about a millisecond. */
+        fun blur(bitmap: Bitmap, radius: Int) {
+            val w = bitmap.width
+            val h = bitmap.height
+            val src = IntArray(w * h)
+            val dst = IntArray(w * h)
+            bitmap.getPixels(src, 0, w, 0, 0, w, h)
+            repeat(2) {
+                boxPass(src, dst, w, h, radius, horizontal = true)
+                boxPass(dst, src, w, h, radius, horizontal = false)
+            }
+            // Finish the look here, on 14 400 pixels, instead of on every panel on every frame:
+            // boost the colours (saturate 150 %), then lay the dark tint over them.
+            for (i in src.indices) {
+                val p = src[i]
+                var r = p shr 16 and 0xFF; var g = p shr 8 and 0xFF; var b = p and 0xFF
+                val grey = (r * 54 + g * 183 + b * 19) shr 8
+                r = (grey + (r - grey) * 3 / 2).coerceIn(0, 255); g = (grey + (g - grey) * 3 / 2).coerceIn(0, 255); b = (grey + (b - grey) * 3 / 2).coerceIn(0, 255)
+                // 64 % tint: a little more than the mock's 55 %, so white text holds up over a bright pitch or snow.
+                r = (r * 92 + 0x12 * 164) shr 8; g = (g * 92 + 0x16 * 164) shr 8; b = (b * 92 + 0x1F * 164) shr 8
+                src[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+            bitmap.setPixels(src, 0, w, 0, 0, w, h)
+        }
+
+        private fun boxPass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+            val lines = if (horizontal) h else w
+            val length = if (horizontal) w else h
+            val window = 2 * r + 1
+            for (line in 0 until lines) {
+                var sr = 0; var sg = 0; var sb = 0
+                fun at(i: Int): Int {
+                    val c = i.coerceIn(0, length - 1)
+                    return if (horizontal) src[line * w + c] else src[c * w + line]
+                }
+                for (i in -r..r) { val p = at(i); sr += p shr 16 and 0xFF; sg += p shr 8 and 0xFF; sb += p and 0xFF }
+                for (i in 0 until length) {
+                    val out = (0xFF shl 24) or ((sr / window) shl 16) or ((sg / window) shl 8) or (sb / window)
+                    if (horizontal) dst[line * w + i] = out else dst[i * w + line] = out
+                    val leaving = at(i - r)
+                    val entering = at(i + r + 1)
+                    sr += (entering shr 16 and 0xFF) - (leaving shr 16 and 0xFF)
+                    sg += (entering shr 8 and 0xFF) - (leaving shr 8 and 0xFF)
+                    sb += (entering and 0xFF) - (leaving and 0xFF)
+                }
+            }
+        }
+
+        /** A blurred thumbnail of a still image, cropped the way the page shows it (filling the screen, anchored to the top). */
+        suspend fun still(context: Context, url: String, radius: Int): Bitmap? = withContext(Dispatchers.IO) {
+            val request = ImageRequest.Builder(context).data(url).size(W * 2, H * 2).allowHardware(false).build()
+            val source = (context.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap ?: return@withContext null
+            val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+            val scale = maxOf(W.toFloat() / source.width, H.toFloat() / source.height)
+            val w = source.width * scale
+            Canvas(out).drawBitmap(source, null, RectF((W - w) / 2, 0f, (W + w) / 2, source.height * scale), Paint(Paint.FILTER_BITMAP_FLAG))
+            blur(out, radius)
+            out
+        }
+    }
+}
+
+val LocalGlass = compositionLocalOf<Glass?> { null }
+
+/**
+ * Feeds [glass] with blurred frames of the video for as long as the calling coroutine runs (that is,
+ * while a panel is over the picture). A grab stalls drawing for its duration, so one is only made
+ * once the remote has been still for [QUIET] ms, then every [PERIOD] ms for as long as it stays still.
+ */
+suspend fun captureVideo(view: SurfaceView, glass: Glass, lastInput: () -> Long) {
+    if (Build.VERSION.SDK_INT < 24) return
+    val thread = HandlerThread("glass").apply { start() }
+    val handler = Handler(thread.looper)
+    val owner = Glass.VIDEO
+    glass.dropStaleVideo()
+    var lastGrab = 0L
+    // Three buffers: the two on screen (cross-fading) and the one being filled.
+    val pool = Array(3) { Bitmap.createBitmap(Glass.W, Glass.H, Bitmap.Config.ARGB_8888) }
+    var grab: Bitmap? = null
+    var n = 0
+    var failures = 0
+    var spent = 0L
+    try {
+        while (coroutineContext.isActive) {
+            val quietFor = System.currentTimeMillis() - lastInput()
+            if (quietFor < QUIET) { delay(QUIET - quietFor + 10); continue }
+            val sinceGrab = System.currentTimeMillis() - lastGrab
+            if (sinceGrab < PERIOD) { delay(minOf(PERIOD - sinceGrab, 150L)); continue }
+            val started = System.currentTimeMillis()
+            lastGrab = started
+            val stage = glass.stage
+            if (view.width > 0 && view.height > 0 && stage.width > 0 && view.holder.surface.isValid) {
+                // The picture may be letterboxed: grab it at its own shape, then place it on a black 16:9 frame.
+                val gw = (Glass.W * view.width.toFloat() / stage.width).toInt().coerceIn(8, Glass.W)
+                val gh = (Glass.H * view.height.toFloat() / stage.height).toInt().coerceIn(8, Glass.H)
+                val g = grab?.takeIf { it.width == gw && it.height == gh } ?: Bitmap.createBitmap(gw, gh, Bitmap.Config.ARGB_8888).also { grab = it }
+                val frame = pool[n % pool.size]
+                val ok = suspendCancellableCoroutine { cont ->
+                    try {
+                        PixelCopy.request(view, g, { result ->
+                            if (result == PixelCopy.SUCCESS) {
+                                frame.eraseColor(android.graphics.Color.BLACK)
+                                Canvas(frame).drawBitmap(g, (Glass.W - gw) / 2f, (Glass.H - gh) / 2f, null)
+                                Glass.blur(frame, glass.radius)
+                            }
+                            if (cont.isActive) cont.resume(result == PixelCopy.SUCCESS)
+                        }, handler)
+                    } catch (e: IllegalArgumentException) {
+                        if (cont.isActive) cont.resume(false) // surface went away between the check and the call
+                    }
+                }
+                if (ok) {
+                    n++
+                    failures = 0
+                    spent += System.currentTimeMillis() - started
+                    if (n % 40 == 0) { android.util.Log.d("Glass", "video frame grab: ${spent / 40} ms on average"); spent = 0 }
+                    kotlinx.coroutines.CoroutineScope(coroutineContext).launch { glass.show(owner, frame, FADE) }
+                } else if (++failures > 5) {
+                    // Some TVs put video on a plane that can't be read back: give up, panels fall back to a plain tint.
+                    android.util.Log.w("Glass", "this device can't read video frames back; panels use a plain tint")
+                    glass.clear(owner)
+                    return
+                }
+            }
+        }
+    } finally {
+        // The last frame stays: reopening the OSD a moment later starts from glass, not from a blank panel.
+        thread.quitSafely()
+    }
+}
+
+private const val QUIET = 500L
+private const val PERIOD = 3000L
+private const val FADE = 1400
