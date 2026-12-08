@@ -6,6 +6,21 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+/*
+ * Version: the release tag on GitHub Actions (TUNER_VERSION=v0.2.0); on this machine, what git says
+ * (the last tag, plus the commits made since), so a build made here is never offered the release it
+ * already contains. versionCode comes from it (0.2.0 -> 200) so every release installs over the last.
+ */
+val described = runCatching {
+    providers.exec {
+        commandLine("git", "describe", "--tags", "--match", "v*")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+}.getOrDefault("")
+val appVersion = (System.getenv("TUNER_VERSION") ?: described.ifEmpty { "0.1.0" }).removePrefix("v")
+val appVersionCode = appVersion.split('.', '-').map { it.toIntOrNull() ?: 0 }.let { (it + listOf(0, 0, 0)).take(3) }
+    .let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
+
 android {
     namespace = "com.perso.tuner"
     compileSdk = 35
@@ -14,20 +29,31 @@ android {
         applicationId = "com.perso.tuner"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersion
         // TV boxes are ARM; leaving the x86 builds of the native decoder out keeps the APK small.
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
 
+    signingConfigs {
+        // An update only installs over an app signed with the same key. GitHub Actions gets the key
+        // from its secrets (TUNER_KEYSTORE…); a build made here uses this machine's Android debug key.
+        create("release") {
+            storeFile = file(System.getenv("TUNER_KEYSTORE") ?: "${System.getProperty("user.home")}/.android/debug.keystore")
+            storePassword = System.getenv("TUNER_KEYSTORE_PASSWORD") ?: "android"
+            keyAlias = System.getenv("TUNER_KEY_ALIAS") ?: "androiddebugkey"
+            keyPassword = System.getenv("TUNER_KEY_PASSWORD") ?: "android"
+        }
+    }
+
     buildTypes {
         // The build to put on the TV: optimised by R8, which makes Compose several times faster than
-        // the debug build. Signed with the debug key so it installs over a debug build and needs no setup.
+        // the debug build.
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

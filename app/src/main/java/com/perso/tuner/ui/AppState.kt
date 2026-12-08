@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.perso.tuner.BuildConfig
+import com.perso.tuner.data.AppRelease
 import com.perso.tuner.data.Channel
 import com.perso.tuner.data.Epg
 import com.perso.tuner.data.Fixture
@@ -20,6 +21,8 @@ import com.perso.tuner.data.decodeReminders
 import com.perso.tuner.data.encodeReminders
 import com.perso.tuner.data.reminderDue
 import com.perso.tuner.data.Repo
+import com.perso.tuner.data.UpdateState
+import com.perso.tuner.data.Updater
 import com.perso.tuner.data.normalizeServer
 import com.perso.tuner.player.PlayStatus
 import com.perso.tuner.player.TunerPlayer
@@ -160,7 +163,7 @@ fun windowTop(focus: Int, total: Int, visible: Int, lead: Int = 3): Int = (focus
  * prototype: every screen keeps a "zone" and an index, and the composables only draw that state.
  * Nothing here relies on Compose focus, which keeps long lists cheap and focus memory trivial.
  */
-class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val football: Football, internal val scope: CoroutineScope) {
+class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val football: Football, val updater: Updater, internal val scope: CoroutineScope) {
     val vod = Vod(this)
 
     /** The top navigation. Movies and Series only show up when the playlist has some. */
@@ -351,6 +354,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                 }
             }
             booted = true
+            lookForUpdate()
         }
         scope.launch {
             while (true) { delay(15_000); now = System.currentTimeMillis() }
@@ -1624,8 +1628,46 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             )
             else -> listOf(
                 SetRow("Version", "Tuner for Android TV", "info", BuildConfig.VERSION_NAME),
+                updateRow(),
                 SetRow("Device", "", "info", android.os.Build.MODEL),
             )
+        }
+    }
+
+    /** The line of Settings › About that says where the app stands with its updates, and acts on it. */
+    private fun updateRow(): SetRow = when (val s = updater.state) {
+        UpdateState.UpToDate -> SetRow(
+            "Check for updates",
+            if (updater.checkedAt == 0L) "New versions come from the project's GitHub releases" else "This is the latest version · checked at ${formatTime(updater.checkedAt)}",
+            "action",
+        ) {
+            toast("Looking for a new version…")
+            scope.launch {
+                when (updater.check()) {
+                    true -> Unit // the line itself now offers it
+                    false -> toast("Tuner is up to date")
+                    null -> toast("GitHub didn't answer. Try again in a moment.")
+                }
+            }
+        }
+        is UpdateState.Available -> SetRow("Install version ${s.release.version}", "Downloads it, then Android asks you to confirm", "action") { installUpdate(s.release) }
+        is UpdateState.Downloading -> SetRow("Downloading version ${s.release.version}", "The installer opens when it is done", "info", "${s.percent} %")
+        is UpdateState.NeedsPermission -> SetRow("Allow Tuner to install updates", "Android asks this once: switch Tuner on in the screen that opens, then come back", "action") { installUpdate(s.release) }
+        is UpdateState.Failed -> SetRow("Try the update again", "Version ${s.release.version} didn't download: ${s.message}", "action") { installUpdate(s.release) }
+    }
+
+    private fun installUpdate(release: AppRelease) {
+        scope.launch { updater.install(release) }
+    }
+
+    /** At launch, then a few times a day: says once when a new version is out, and stays quiet otherwise. */
+    private fun lookForUpdate() {
+        if (!updater.due(System.currentTimeMillis())) return
+        scope.launch {
+            val before = updater.state
+            if (updater.check() == true && before is UpdateState.UpToDate) {
+                (updater.state as? UpdateState.Available)?.let { toast("Tuner ${it.release.version} is out  ·  Settings › About to install it", 5000) }
+            }
         }
     }
 
@@ -1797,6 +1839,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     fun onStart() {
         now = System.currentTimeMillis()
         if (!booted) return
+        scope.launch { updater.resume() }
+        lookForUpdate()
         play.vod?.let { v ->
             if (screen == Screen.Play) { player.play(v.url, live = false, startAt = resumeAt); showOsd() }
             return

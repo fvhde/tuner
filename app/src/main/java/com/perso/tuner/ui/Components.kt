@@ -1,5 +1,6 @@
 package com.perso.tuner.ui
 
+import com.perso.tuner.data.UpdateState
 import android.view.SurfaceView
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.Brush
@@ -115,6 +116,7 @@ fun PillButton(label: String, focused: Boolean, icon: ImageVector? = null, idle:
 
 @Composable
 fun TopNav(app: AppState, navFocus: Int) {
+    val accent = LocalAccent.current
     Row(
         Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(24.dp),
@@ -145,7 +147,13 @@ fun TopNav(app: AppState, navFocus: Int) {
                     Box(
                         Modifier.tap { app.tapNav(i) }.glow(focused, 999).size(48.dp).panel(999).focusFill(focused).accentPill(target == app.screen && !focused, 999),
                         contentAlignment = Alignment.Center,
-                    ) { Ic(icon, 22) }
+                    ) {
+                        Ic(icon, 22)
+                        // A new version is waiting in Settings › About.
+                        if (target == Screen.Settings && app.updater.state !is UpdateState.UpToDate) {
+                            Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(9.dp).drawBehind { drawCircle(accent.value) })
+                        }
+                    }
                 }
             }
             if (app.showClock) Box(Modifier.height(48.dp).panel(999).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) { Tx(formatTime(app.now), 20, 800) }

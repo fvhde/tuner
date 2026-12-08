@@ -1,0 +1,42 @@
+# Builds the app and publishes it as a GitHub release when a version tag is pushed:
+#   git tag v0.3.0 && git push origin v0.3.0
+# The installed apps then offer it in Settings › About and update themselves.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Signing key
+        run: echo "${{ secrets.TUNER_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/tuner.keystore"
+
+      - name: Test and build
+        env:
+          TUNER_VERSION: ${{ github.ref_name }}
+          TUNER_KEYSTORE: ${{ runner.temp }}/tuner.keystore
+          TUNER_KEYSTORE_PASSWORD: ${{ secrets.TUNER_KEYSTORE_PASSWORD }}
+          TUNER_KEY_ALIAS: ${{ secrets.TUNER_KEY_ALIAS }}
+          TUNER_KEY_PASSWORD: ${{ secrets.TUNER_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk "Tuner-${GITHUB_REF_NAME}.apk"
+          gh release create "$GITHUB_REF_NAME" "Tuner-${GITHUB_REF_NAME}.apk" \
+            --title "Tuner ${GITHUB_REF_NAME}" --generate-notes
