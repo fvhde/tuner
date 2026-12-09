@@ -343,6 +343,54 @@ class FootballTest {
     }
 
     @Test
+    fun `a provider's labels and raised letters don't hide a channel`() {
+        fun ch(name: String, sort: Int) = Channel("k$sort", sort, name, null, null, "c", sort, null, sort)
+        val sport = "FR| FRANCE SPORT ⱽᴵᴾ ᴿᴬᵂ"
+        val pool = listOf(
+            ch("VIP: BEIN SPORTS 1 ᴿᴬᵂ", 1) to sport, ch("VIP: BEIN SPORTS 1 ᴴᴰ", 2) to sport, ch("FR: BEIN SPORTS 1 4K", 3) to "FR| SPORT HD/4K",
+            ch("VIP: BEIN SPORTS MAX 10 ᴴᴰ", 4) to sport, ch("VIP: CANAL+ FOOT ᴿᴬᵂ", 5) to sport, ch("FR: CANAL+ Sport 360 HEVC", 6) to "FR| FRANCE HEVC VIP",
+            ch("VIP: CANAL+ SPORT ᴴᴰ", 7) to sport, ch("FR: CANAL+ LIVE 4 ᴿᴬᵂ", 8) to "FR| CANAL+ LIVE ᴿᴬᵂ", ch("FR: CANAL+ LIVE 14 ᴿᴬᵂ", 9) to "FR| CANAL+ LIVE ᴿᴬᵂ",
+            ch("VIP: CANAL+ ᴴᴰ", 10) to "FR| FRANCE ⱽᴵᴾ ᴿᴬᵂ", ch("FR:L`EQUIPE HD", 11) to "FR| SPORT HD/4K",
+            ch("VIP: LIGUE 1+ 1 ᴿᴬᵂ", 12) to sport, ch("FR: LIGUE1+ 1 ⱽᴵᴾ ᴴᴰ", 13) to "FR| LIGUE1+ ⱽᴵᴾ ᴿᴬᵂ", ch("VIP: LIGUE 1+ 4 ᴿᴬᵂ", 14) to sport,
+            ch("FR: LIGUE 1+ ◉ ᴿᴬᵂ", 15) to "FR| LIGUE1+ ◉", ch("FR BEIN SPORTS 2 HD", 16) to sport,
+            ch("Live | FC Séville vs. Málaga | LALIGA EA Sports | 8K EXCLUSIVE | FR: DAZN PPV 2", 17) to "FR| DAZN PPV",
+            ch("NO EVENT STREAMING NOW - | 8K EXCLUSIVE | FR: DAZN PPV 3", 18) to "FR| DAZN PPV",
+            ch("FR: DAZN 1 ᴿᴬᵂ", 19) to "FR| DAZN LA LIGA PPV",
+        )
+        fun names(broadcaster: String, competition: String? = null) = channelsFor(broadcaster, competition, pool).map { it.name }
+        assertEquals("bein sports 1", station("VIP: BEIN SPORTS 1 ᴿᴬᵂ"))
+        assertEquals("ligue 1+ 1", station("FR: LIGUE1+ 1 ⱽᴵᴾ ᴴᴰ"))
+        assertEquals(listOf("VIP: BEIN SPORTS 1 ᴿᴬᵂ", "VIP: BEIN SPORTS 1 ᴴᴰ", "FR: BEIN SPORTS 1 4K"), names("beIN SPORTS 1"))
+        assertEquals(listOf("VIP: BEIN SPORTS MAX 10 ᴴᴰ"), names("beIN SPORTS MAX 10"))
+        assertEquals(listOf("VIP: CANAL+ FOOT ᴿᴬᵂ"), names("Canal+ Foot"))
+        assertEquals(listOf("VIP: CANAL+ SPORT ᴴᴰ"), names("Canal+ Sport"))
+        assertEquals(listOf("FR: CANAL+ Sport 360 HEVC"), names("Canal+ Sport 360"))
+        assertEquals(listOf("FR: CANAL+ LIVE 4 ᴿᴬᵂ"), names("Canal+ Live 4"))
+        assertEquals(listOf("VIP: CANAL+ ᴴᴰ"), names("Canal+"))
+        assertEquals(listOf("FR:L`EQUIPE HD"), names("L’Equipe"))
+        // The main channel is the unnumbered one or number 1; an extra feed is one of the numbered ones.
+        assertEquals(listOf("FR: LIGUE 1+ ◉ ᴿᴬᵂ", "VIP: LIGUE 1+ 1 ᴿᴬᵂ", "FR: LIGUE1+ 1 ⱽᴵᴾ ᴴᴰ"), names("Ligue 1+"))
+        assertEquals(listOf("VIP: LIGUE 1+ 4 ᴿᴬᵂ"), names("Ligue 1+ add. 3"))
+        // A label with no colon after it: the station's name is still whole at the end.
+        assertEquals(listOf("FR BEIN SPORTS 2 HD"), names("beIN SPORTS 2"))
+        assertTrue(names("YouTube").isEmpty())
+        // Plain "DAZN": the DAZN channels of that competition's folder, never one put up for another match.
+        assertEquals(listOf("FR: DAZN 1 ᴿᴬᵂ"), names("DAZN", "Liga"))
+
+        val plainNames = pool.map { plain(it.first.name) }
+        assertEquals(listOf("Live | FC Séville vs. Málaga | LALIGA EA Sports | 8K EXCLUSIVE | FR: DAZN PPV 2"), eventChannels("Sevilla", "Malaga", pool, plainNames).map { it.name })
+        assertTrue(eventChannels("Sevilla", "Real Betis", pool, plainNames).isEmpty())
+    }
+
+    @Test
+    fun `a folder's title line is not a channel`() {
+        assertTrue(isSeparator("##### LIGUE 1+ ◉ ᴿᴬᵂ #####"))
+        assertTrue(isSeparator("  ####### CANAL+ LIVE ᴴᴰ #######"))
+        assertFalse(isSeparator("FR: LIGUE 1+ ◉ ᴿᴬᵂ"))
+        assertFalse(isSeparator("C8 #1"))
+    }
+
+    @Test
     fun `a programme is the broadcast only around kick-off and with both clubs`() {
         val kickoff = 1_000_000_000_000L
         val team = { name: String -> Team(1, name) }

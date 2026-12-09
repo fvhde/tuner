@@ -102,6 +102,8 @@ class MainActivity : ComponentActivity() {
         // adb shell am start -n com.perso.tuner/.MainActivity --es test_url http://host/stream.ts [--es test_alt http://host/stream.m3u8]
         // adb shell am start -n com.perso.tuner/.MainActivity --ez test_reminder true   (shows a match reminder now)
         if (extras.getBoolean("test_reminder")) app.testReminder()
+        // … --es test_no_decoder video/hevc   (plays as a TV with no decoder of its own for that kind of video would; "none" undoes it)
+        extras.getString("test_no_decoder")?.let { app.player.hiddenDecoder = it.takeIf { m -> '/' in m } }
         extras.getString("test_url")?.let { app.playTest(it, extras.getString("test_alt")) }
         val name = extras.getString("name").orEmpty()
         extras.getString("m3u")?.let { return Playlist(Playlist.M3U, name.ifEmpty { "My playlist" }, url = it, epgUrl = extras.getString("epg").orEmpty()) }

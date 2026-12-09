@@ -51,20 +51,21 @@ fun parseXmlTv(
 ) = walkXmlTv(parser, from, to, null, { id -> id.takeIf { it in wanted } }, onProgramme)
 
 private val NAME_ASIDE = Regex("""[(\[][^)\]]*[)\]]?""")
-private val NAME_COUNTRY = Regex("""^\s*\|?[a-z]{2}\s*[|:]\s*""")
+private val NAME_TAG = Regex("""^\s*\|?\s*[\p{L}\p{N}+&/ ]{1,8}?\s*[|:]\s*(?=\S)""")
 private val NAME_QUALITY = Regex("""\b(4k|uhd|fhd|hd|sd|hevc|h26[45]|hdr|low|bkp|backup|raw|multi|vip|\d{2}fps)\b""")
 private val NAME_MARKS = Regex("""\p{Mn}+""")
 private val ID_COUNTRY = Regex("""\.+[a-z]{2,3}$""", RegexOption.IGNORE_CASE)
 
 /**
  * A channel's name boiled down to what identifies the channel, to compare names across sources:
- * "FR: TF1 4K HDR (Resolution…", "TF1 FHD" and a guide's "TF1" all give "tf1"; "Paris Première HD" and
+ * "FR: TF1 4K HDR (Resolution…", "VIP: TF1 ᴿᴬᵂ", "TF1 FHD" and a guide's "TF1" all give "tf1"; "Paris Première HD" and
  * "PARIS PREMIERE" both give "parispremiere". The "+" stays: Canal+ Sport is not Canal Sport.
  */
 fun guideName(name: String): String {
-    var s = java.text.Normalizer.normalize(name.lowercase(), java.text.Normalizer.Form.NFD).replace(NAME_MARKS, "")
+    // NFKD reads the small raised letters some providers use as plain ones: "ᴿᴬᵂ" is "raw", "ᴴᴰ" is "hd".
+    var s = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFKD).replace(NAME_MARKS, "").lowercase()
     s = NAME_ASIDE.replace(s, " ")
-    s = NAME_COUNTRY.replace(s, "")
+    s = NAME_TAG.replace(s, "")
     s = NAME_QUALITY.replace(s, " ")
     return s.filter { it in 'a'..'z' || it in '0'..'9' || it == '+' }
 }

@@ -11,7 +11,7 @@ coil = "2.7.0"
 okhttp = "4.12.0"
 serialization = "1.7.3"
 coroutines = "1.9.0"
-media3 = "1.5.1"
+media3 = "1.8.0"
 room = "2.6.1"
 securityCrypto = "1.0.0"
 junit = "4.13.2"
@@ -33,8 +33,10 @@ media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = 
 media3-exoplayer-hls = { module = "androidx.media3:media3-exoplayer-hls", version.ref = "media3" }
 media3-datasource-okhttp = { module = "androidx.media3:media3-datasource-okhttp", version.ref = "media3" }
 media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
-# FFmpeg audio decoders for Media3, prebuilt by the Jellyfin project (GPL-3.0). Sound formats TVs lack: DTS, TrueHD…
-media3-ffmpeg = { module = "org.jellyfin.media3:media3-ffmpeg-decoder", version = "1.5.0+1" }
+# FFmpeg decoders for Media3, prebuilt by the NextLib project (GPL-3.0): the sound formats TVs lack (DTS,
+# TrueHD…) and, in software, the pictures a TV has no decoder for (HEVC on an old set). Its version
+# starts with the Media3 version it is built for: change the two together.
+media3-ffmpeg = { module = "io.github.anilbeesetti:nextlib-media3ext", version = "1.8.0-0.9.0" }
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }

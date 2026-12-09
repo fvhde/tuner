@@ -55,6 +55,14 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
         }
+        // The same build under another name (com.perso.tuner.side): it installs beside the real one with
+        // a playlist and settings of its own, to try another provider without touching the one in use.
+        // ./gradlew assembleSide, then uninstall it to forget what it was given.
+        create("side") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".side"
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {

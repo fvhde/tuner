@@ -561,7 +561,8 @@ fun quality(name: String): Int {
     val t = tokens(name)
     val rank = when {
         "fhd" in t -> 0
-        "fhd+" in t || "fhd++" in t -> 1
+        // "RAW" is a provider's word for the broadcaster's own feed passed on untouched: Full HD in practice.
+        "fhd+" in t || "fhd++" in t || "raw" in t -> 1
         "hd" in t -> 2
         "4k" in t || "uhd" in t || "hevc" in t -> 6
         "sd" in t -> 8
@@ -621,41 +622,77 @@ fun List<TvListing>.forFixture(f: Fixture): TvListing? = firstOrNull { l ->
 
 private val BRACKETS = Regex("\\([^)]*\\)")
 private val NOT_NAME = Regex("[^a-z0-9+]+")
-private val QUALITY_WORDS = setOf("low", "sd", "hd", "fhd", "fhd+", "fhd++", "uhd", "4k", "hevc", "h265", "hdr", "bkp")
+private val QUALITY_WORDS = setOf("low", "sd", "hd", "fhd", "fhd+", "fhd++", "uhd", "4k", "hevc", "h265", "hdr", "bkp", "raw", "vip", "60fps", "50fps")
 private val FILLER = setOf("la", "le", "chaine", "tv")
 
-/** Lower-case words of a channel or broadcaster name, accents gone, "+" kept ("Ligue 1+" is not "Ligue 1"). */
-fun tokens(name: String): List<String> =
-    NOT_NAME.replace(MARKS.replace(Normalizer.normalize(BRACKETS.replace(name, " "), Normalizer.Form.NFD), "").lowercase(), " ").trim().split(' ').filter { it.isNotEmpty() }
+/**
+ * The label many providers put in front of every name: a country, a package, a tier ("FR: ", "VIP: ",
+ * "PRIME: ", "|FR| ", "TR VIP: "). Short, and closed by a colon or a bar.
+ */
+private val PROVIDER_TAG = Regex("""^\s*\|?\s*[\p{L}\p{N}+&/ ]{1,8}?\s*[:|]\s*(?=\S)""")
 
-/** What is left of a name once quality marks and filler are gone: "LIGUE 1+ LA CHAINE FHD" and "Ligue 1+" both give "ligue 1+". */
-fun station(name: String): String = tokens(name).filter { it !in QUALITY_WORDS && it !in FILLER }.joinToString(" ")
+/**
+ * Lower-case words of a channel or broadcaster name, accents gone, "+" kept ("Ligue 1+" is not "Ligue 1").
+ * Small raised letters are read as the letters they are: "ᴿᴬᵂ" is "raw", "ᴴᴰ" is "hd".
+ */
+fun tokens(name: String): List<String> =
+    NOT_NAME.replace(MARKS.replace(Normalizer.normalize(BRACKETS.replace(name, " "), Normalizer.Form.NFKD), "").lowercase(), " ").trim().split(' ').filter { it.isNotEmpty() }
+
+/**
+ * What is left of a name once the provider's label, quality marks and filler are gone: "LIGUE 1+ LA CHAINE FHD",
+ * "VIP: LIGUE 1+ ᴿᴬᵂ", "FR: LIGUE1+ HD" and "Ligue 1+" all give "ligue 1+".
+ */
+fun station(name: String): String =
+    tokens(PROVIDER_TAG.replace(name, "")).filter { it !in QUALITY_WORDS && it !in FILLER }.joinToString(" ").replace("ligue1+", "ligue 1+")
 
 private val EXTRA_FEED = Regex("^ligue 1\\+ add (\\d+)$")
 private val COMPETITION_WORDS = listOf("liga" to listOf("laliga", "liga"), "serie a" to listOf("serie"), "bundesliga" to listOf("bundesliga"), "premier" to listOf("premier"), "ligue 1" to listOf("ligue"))
 
+/** A line some providers put at the top of a folder as its title, in the shape of a channel: "##### LIGUE 1+ #####". */
+fun isSeparator(name: String): Boolean = name.trimStart().startsWith("##")
+
 /**
  * The channels of [pool] (the user's own-country channels, with their folder name) that a listing means by
- * [broadcaster]. Exact station names first ("beIN SPORTS 3", "Canal+ Foot", "Ligue 1+"). Two announcements
+ * [broadcaster]. Exact station names first ("beIN SPORTS 3", "Canal+ Foot", "Ligue 1+"), then names that
+ * end with it (a label the provider put in front without a colon: "FR BEIN SPORTS 3"). Two announcements
  * don't name a channel and get the likely candidates instead: the extra Ligue 1+ feeds ("add. 3" → the
- * "MATCH 3" event channel of the Ligue 1 folder) and plain "DAZN" (the DAZN event channels of that competition).
+ * "MATCH 3" event channel of the Ligue 1 folder, or the numbered "LIGUE 1+ 4") and plain "DAZN" (the DAZN
+ * event channels of that competition).
  */
 fun channelsFor(broadcaster: String, competition: String?, pool: List<Pair<Channel, String>>): List<Channel> {
     val wanted = station(broadcaster)
     if (wanted.isEmpty()) return emptyList()
-    val exact = pool.filter { station(it.first.name) == wanted }.map { it.first }
-    if (exact.isNotEmpty()) return exact.sortedBy { quality(it.name) }
+    val stations = pool.map { it.first to station(it.first.name) }
+    fun named(vararg names: String) = names.flatMap { n -> stations.filter { it.second == n }.map { it.first }.sortedBy { quality(it.name) } }
+    // Where the Ligue 1+ channels are numbered, the first one is the main channel.
+    val exact = if (wanted == "ligue 1+") named(wanted, "ligue 1+ 1") else named(wanted)
+    if (exact.isNotEmpty()) return exact
     EXTRA_FEED.find(wanted)?.let { m ->
         val n = m.groupValues[1].toInt()
         val feeds = pool.filter { "ligue 1" in plain(it.second) }
-        return listOf(n, n - 1).flatMap { k -> feeds.filter { station(it.first.name) == "match $k" }.map { it.first }.sortedBy { quality(it.name) } }
+        val events = listOf(n, n - 1).flatMap { k -> feeds.filter { station(it.first.name) == "match $k" }.map { it.first }.sortedBy { quality(it.name) } }
+        return events.ifEmpty { named("ligue 1+ ${n + 1}", "ligue 1+ $n") }
     }
     if (wanted == "dazn") {
         val words = COMPETITION_WORDS.firstOrNull { plain(competition.orEmpty()).contains(it.first) }?.second ?: return emptyList()
-        return pool.map { it.first }.filter { c -> tokens(c.name).let { t -> "dazn" in t && words.any { it in t } } }.sortedBy { quality(it.name) }.take(6)
+        // A name that gives no competition takes its folder's ("DAZN 1" in "DAZN LA LIGA"). A channel put up
+        // for one match ("… Séville vs. Málaga … DAZN 2") is not a candidate: this match's is found by its clubs.
+        val anyCompetition = COMPETITION_WORDS.flatMap { it.second }
+        return pool.filter { (c, folder) ->
+            val t = tokens(c.name)
+            "dazn" in t && "vs" !in t && (words.any { it in t } || (anyCompetition.none { it in t } && words.any { it in tokens(folder) }))
+        }.map { it.first }.sortedBy { quality(it.name) }.take(6)
     }
-    return emptyList()
+    // "FR BEIN SPORTS 3": one or two words in front, and the station's name whole at the end.
+    return stations.filter { (_, s) -> s.endsWith(" $wanted") && s.length - wanted.length <= 12 }.map { it.first }.sortedBy { quality(it.name) }
 }
+
+/**
+ * The event channels of [pool] put up for this very match: the ones whose own name gives both clubs
+ * ("Live | FC Séville vs. Málaga | LALIGA | FR: DAZN PPV 2"). [plainNames] are the pool's names through [plain].
+ */
+fun eventChannels(home: String, away: String, pool: List<Pair<Channel, String>>, plainNames: List<String>): List<Channel> =
+    pool.indices.filter { mentions(plainNames[it], home) && mentions(plainNames[it], away) }.map { pool[it].first }.sortedBy { quality(it.name) }
 
 // ------------------------------------------------------------------ the hub
 
@@ -1289,13 +1326,20 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         return parseFootao(file.readText())
     }
 
-    /** True for the folders of the user's own country ("FR SPORTS (France)", "LIGUE 1+ FRANCE…" on a French TV). */
-    private fun homeFolder(name: String): Boolean {
-        val country = Locale.getDefault().country.ifBlank { "FR" }
-        val words = plain(name).split(' ')
-        return country.lowercase() in words || plain(Locale("", country).getDisplayCountry(Locale.ENGLISH)) in plain(name) ||
-            plain(Locale("", country).displayCountry) in plain(name)
+    /** True for a folder of [country]'s channels: "FR SPORTS", "FR| SPORT HD/4K", "LIGUE 1+ FRANCE…" for FR. */
+    private fun folderOf(country: String, name: String): Boolean {
+        val text = plain(name)
+        return country.lowercase() in text.split(' ') || plain(Locale("", country).getDisplayCountry(Locale.ENGLISH)) in text ||
+            plain(Locale("", country).displayCountry) in text
     }
+
+    /**
+     * True for the folders to look in first: those of the country the TV listing is written for (its
+     * broadcasters are that country's channels, whatever language the device is set to) and those of the
+     * device's own country.
+     */
+    private fun homeFolder(name: String): Boolean =
+        folderOf(LISTING_COUNTRY, name) || Locale.getDefault().country.let { it.isNotBlank() && it != LISTING_COUNTRY && folderOf(it, name) }
 
     /**
      * Puts together, for each fixture, the user's channels to offer and in which order: first the
@@ -1309,27 +1353,37 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         val tv = listings
         val lib = repo.library
         val result = withContext(Dispatchers.Default) {
-            val visible = lib.visibleChannels
+            val visible = lib.visibleChannels.filter { !isSeparator(it.name) }
             val folder = { c: Channel -> lib.categoryByKey[c.categoryKey]?.name.orEmpty() }
             val home = visible.map { it to folder(it) }.filter { homeFolder(it.second) }
             val pool = home.ifEmpty { visible.map { it to folder(it) } }
             val homeKeys = home.mapTo(HashSet()) { it.first.key }
+            // The listing's country comes first in every list: with a provider that has the whole world's
+            // channels, the French ones are the ones a French listing is about.
+            val firstKeys = home.filter { folderOf(LISTING_COUNTRY, it.second) }.mapTo(HashSet()) { it.first.key }
             val byId = visible.filter { !it.epgId.isNullOrBlank() }.groupBy { it.epgId!! }
             val byFixture = HashMap<Int, List<Channel>>()
             val names = HashMap<Int, List<String>>()
             val guideIndex = HashMap<String, ArrayList<Int>>()
             val channelIndex = HashMap<String, ArrayList<Int>>()
+            val poolNames = pool.map { plain(it.first.name) }
             for (f in list) {
                 val line = tv.forFixture(f)
                 if (line != null && line.broadcasters.isNotEmpty()) names[f.id] = line.broadcasters
                 // One station often comes in several versions (SD, HD, FHD…): the best of each first, the rest after.
-                val named = line?.broadcasters.orEmpty().map { channelsFor(it, line?.competition ?: f.league, pool) }.filter { it.isNotEmpty() }
+                // The stations the listing names, then the event channels put up for this very match, then
+                // the guesses (plain "DAZN" names no channel: its channels for that competition are tried).
+                val (guessed, sure) = line?.broadcasters.orEmpty().partition { station(it) == "dazn" }
+                val named = (sure.map { channelsFor(it, line?.competition ?: f.league, pool) } +
+                    listOf(eventChannels(f.home.name, f.away.name, pool, poolNames)) +
+                    guessed.map { channelsFor(it, line?.competition ?: f.league, pool) }).filter { it.isNotEmpty() }
                 val ids = hits[f.id].orEmpty()
                 ids.forEach { guideIndex.getOrPut(it) { ArrayList() } += f.id }
                 val listed = ids.mapNotNull { byId[it] }.map { g -> g.sortedBy { quality(it.name) } }
                     .sortedWith(compareBy({ g -> if (g.any { it.key in homeKeys }) 0 else 1 }, { g -> g.minOf { it.sort } }))
                 val groups = named + listed
                 val ordered = (groups.map { it.first() } + groups.flatMap { it.drop(1) }).distinctBy { it.key }
+                    .sortedBy { if (it.key in firstKeys) 0 else 1 }
                 if (ordered.isNotEmpty()) byFixture[f.id] = ordered
                 ordered.forEach { channelIndex.getOrPut(it.key) { ArrayList() } += f.id }
             }
@@ -1494,6 +1548,9 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
 
         /** A French listing of football on TV, used only to learn which broadcaster has which match. */
         const val LISTING_URL = "https://www.footao.tv/"
+
+        /** The listing is the French one: the broadcasters it names are French channels. */
+        const val LISTING_COUNTRY = "FR"
         /**
          * football-data.org's scores replace API-Football's shared "matches in play" call for the competitions
          * both follow: the viewer would rather have a score a little late than spend the day's calls on it.

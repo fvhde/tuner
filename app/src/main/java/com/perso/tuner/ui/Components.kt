@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
 import com.perso.tuner.data.UpdateState
 import android.view.SurfaceView
+import android.view.View
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
@@ -80,8 +81,15 @@ fun VideoSurface(player: TunerPlayer, frost: Boolean, window: Boolean = false, l
     Box(frame.background(Color.Black), contentAlignment = Alignment.Center) {
         val aspect = player.aspect
         AndroidView(
-            factory = { context -> SurfaceView(context).also { player.exo.setVideoSurfaceView(it); view = it } },
-            onRelease = { player.exo.clearVideoSurfaceView(it); view = null },
+            factory = { context ->
+                SurfaceView(context).also { v ->
+                    player.exo.setVideoSurfaceView(v)
+                    // Hiding the view and showing it again makes Android give it a brand new surface.
+                    player.freshSurface = { v.visibility = View.INVISIBLE; v.visibility = View.VISIBLE }
+                    view = v
+                }
+            },
+            onRelease = { player.exo.clearVideoSurfaceView(it); player.freshSurface = null; view = null },
             modifier = if (aspect > 0f) Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 16f / 9f) else Modifier.fillMaxSize(),
         )
     }

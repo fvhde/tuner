@@ -67,7 +67,7 @@ fun PlayScreen(app: AppState) {
     LaunchedEffect(c?.key, v == null) { if (c != null && v == null) app.epg.request(listOf(c)) }
 
     if (status is PlayStatus.Failed) {
-        ErrorCard(app, v?.title ?: c?.name, status.detail, live = v == null)
+        ErrorCard(app, v?.title ?: c?.name, status.detail, status.unplayable, live = v == null)
         return
     }
     // Touch: a tap on the picture brings the bar up or puts it away; what lies over the picture takes its own taps.
@@ -344,17 +344,22 @@ private fun Switcher(app: AppState) {
 }
 
 @Composable
-private fun ErrorCard(app: AppState, name: String?, detail: String?, live: Boolean) {
+private fun ErrorCard(app: AppState, name: String?, detail: String?, unplayable: String?, live: Boolean) {
     val p = app.play
     Box(Modifier.fillMaxSize().background(Color(0xFF06080C)), contentAlignment = Alignment.Center) {
         Column(Modifier.width(560.dp).panel(28, T.Surface, white(.16f)).padding(30.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Ic(Icons.WifiOff, 34, T.Warn)
                 Column(Modifier.weight(1f)) {
-                    Tx("${name ?: "This"} isn't responding", 24, 800, maxLines = 2, lineHeight = 1.2f)
+                    Tx(if (unplayable != null) "This TV can't show ${name ?: "this"}" else "${name ?: "This"} isn't responding", 24, 800, maxLines = 2, lineHeight = 1.2f)
                     Tx(
-                        if (detail != null) "The stream can't be opened. Tuner keeps trying."
-                        else "The provider isn't sending video. Tuner keeps trying.", 16, color = text(.85f),
+                        when {
+                            // The stream arrives; it is the device that has nothing to decode its picture with.
+                            unplayable != null && live -> "Its picture is $unplayable, and this TV has no decoder for that. Try another version of the channel (HD, FHD)."
+                            unplayable != null -> "Its picture is $unplayable, and this TV has no decoder for that."
+                            detail != null -> "The stream can't be opened. Tuner keeps trying."
+                            else -> "The provider isn't sending video. Tuner keeps trying."
+                        }, 16, color = text(.85f), maxLines = 3, lineHeight = 1.3f,
                     )
                 }
             }
@@ -374,7 +379,7 @@ private fun ErrorCard(app: AppState, name: String?, detail: String?, live: Boole
                     }
                 }
             }
-            if (detail != null) Tx(detail, 15, color = text(.8f), maxLines = 2)
+            if (detail != null && unplayable == null) Tx(detail, 15, color = text(.8f), maxLines = 2)
         }
     }
 }

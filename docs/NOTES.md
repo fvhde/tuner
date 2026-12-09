@@ -115,9 +115,16 @@ then every few seconds, for as long as it takes.
   way round), immediately when the provider refuses the address.
 - **Buffering:** playback starts with 1.5 s in hand, but after a stall it waits for 5 s, so the next
   hiccups are absorbed.
-- **Formats:** the TV's own decoders first; an FFmpeg audio decoder (the Jellyfin project's build of
-  the Media3 extension, GPL-3.0) covers the sound formats TVs lack, such as DTS and TrueHD. A sound
-  track that can't be played makes the player switch to another one rather than stop.
+- **Formats:** the TV's own decoders first; FFmpeg decoders (the NextLib project's build for Media3,
+  GPL-3.0) cover the sound formats TVs lack, such as DTS and TrueHD, and decode in software a picture
+  the TV has no decoder for (HEVC on an old set). Software decoding is as fast as the TV's processor:
+  on a phone it holds 1080p at 50 frames a second; on a slow TV it may stutter. A sound track that
+  can't be played makes the player switch to another one rather than stop.
+  The software decoder draws on the video surface as an ordinary program does, and Android then
+  refuses that surface to its own decoders ("already connected"): the next stream after a
+  software-decoded one gets a new surface first (`TunerPlayer.freshSurface`, hiding and showing the
+  view). Replacing the view from Compose did not work: the new one never received a surface.
+  The library's version starts with the Media3 version it is built for; the two change together.
 - **Sound and subtitles:** the sound track in your language is chosen (Settings › Playback › Sound
   language). Subtitles come on by themselves only when the sound is in another language, plus the
   "forced" track that translates the odd foreign line; "Always" and "Off" are in Settings.
@@ -152,6 +159,20 @@ Getting to a match's figures while watching it:
   broadcaster ("Ligue 1+", "beIN SPORTS 3"); the channel with that name in your playlist is offered
   first, even when your guide says nothing. Then the provider's own guide (one ~37 MB file, read every
   six hours): any channel with a programme spanning the match and naming both clubs.
+  Names are compared without what providers add around them: a label in front ("FR: ", "VIP: ",
+  "PRIME: "), quality marks, and the small raised letters some use ("ᴿᴬᵂ", "ᴴᴰ" are read as "raw", "hd").
+  An event channel named after the match itself ("… Rayo Vallecano vs. Athletic Club … PPV 4") is
+  offered too, and a folder's title line ("##### LIGUE 1+ #####") never is. The French folders'
+  channels always come first, whatever language the device is set to: the listing is the French one.
+- **A picture nothing can decode** (neither the TV nor the bundled software decoder): the player
+  library would play the sound over a black screen and report that all is well. `TunerPlayer` checks
+  the tracks instead and shows "This TV can't show…" with the format, without retrying.
+  `--es test_no_decoder video/hevc` beside `--es test_url …` hides the device's own decoders for
+  that kind of video, to see on any device what a TV without them does (`none` undoes it). The log
+  (tag `TunerPlayer`) names the decoder that took the picture and reports dropped frames.
+- **Trying another provider** without touching the one in use: `./gradlew assembleSide` builds the
+  same app as `com.perso.tuner.side`, which installs beside the real one with a playlist and settings
+  of its own. Uninstalling it forgets everything it was given.
 - **Data delay** (Settings › Football, 60 s by default): next to a stream, match data is held back so
   it can't run ahead of the picture. A reading is shown at once when it gives nothing away (no goal,
   missed penalty or video review in the last minutes, and a score its events fully explain); otherwise

@@ -14,5 +14,6 @@
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**
 
-# The FFmpeg audio decoder is found by name at run time and talks to native code.
--keep class androidx.media3.decoder.ffmpeg.** { *; }
+# The FFmpeg decoders talk to native code, which calls back into these classes by name.
+-keep class io.github.anilbeesetti.nextlib.media3ext.ffdecoder.** { *; }
+-keep class androidx.media3.decoder.VideoDecoderOutputBuffer { *; }

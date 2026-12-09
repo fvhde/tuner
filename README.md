@@ -62,4 +62,4 @@ When a new version is out, Tuner tells you and Settings › About installs it. N
 
 ## Thanks
 
-Match data comes from [API-Football](https://www.api-football.com) and [football-data.org](https://www.football-data.org). The typeface is [Manrope](https://manropefont.com), and the extra sound formats come from the [Jellyfin](https://jellyfin.org) build of FFmpeg for Media3.
+Match data comes from [API-Football](https://www.api-football.com) and [football-data.org](https://www.football-data.org). The typeface is [Manrope](https://manropefont.com), and the extra sound and picture formats come from the [NextLib](https://github.com/anilbeesetti/nextlib) build of FFmpeg for Media3.

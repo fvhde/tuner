@@ -29,12 +29,15 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import com.perso.tuner.data.USER_AGENT
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -53,8 +56,10 @@ sealed interface PlayStatus {
     /**
      * It has been failing for long enough to tell the viewer. [detail] is what the provider or the decoder
      * said, null when nothing ever arrived. The player keeps trying in the background all the same.
+     * Except when [unplayable] is set: that is a picture this device has no decoder for ("HEVC 1920×1080"),
+     * which no amount of trying will change.
      */
-    data class Failed(val detail: String?) : PlayStatus
+    data class Failed(val detail: String?, val unplayable: String? = null) : PlayStatus
 }
 
 /** When subtitles are switched on without being asked. */
@@ -111,6 +116,20 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     var audioLanguage: String = Locale.getDefault().language
     var subtitleMode: SubtitleMode = SubtitleMode.Auto
 
+    /**
+     * Makes the surface the picture is drawn on anew; set by the UI that owns it. The software decoder
+     * draws on the surface as an ordinary program would, and Android then refuses that surface to its own
+     * decoders ("already connected") for as long as it lives.
+     */
+    var freshSurface: (() -> Unit)? = null
+    private var softwarePicture = false
+
+    /**
+     * A kind of video ("video/hevc") to pretend this device has no decoder for. Only set from adb, to see
+     * on any device what a TV without that decoder shows.
+     */
+    var hiddenDecoder: String? = null
+
     private var live = true
     private var urls = emptyList<String>()
     private var urlIndex = 0
@@ -139,11 +158,15 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         val extractors = DefaultExtractorsFactory()
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
             .setConstantBitrateSeekingEnabled(true)
-        // Platform decoders first; the bundled FFmpeg audio decoder takes what the TV can't (DTS, TrueHD…),
-        // and another decoder is tried when the first one refuses a stream.
-        val renderers = DefaultRenderersFactory(context)
+        // Platform decoders first; the bundled FFmpeg ones take what the TV has no decoder for (DTS or
+        // TrueHD sound; in software, HEVC pictures on an old set), and another decoder is tried when the
+        // first one refuses a stream.
+        val renderers = NextRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
+            .setMediaCodecSelector { mime, secure, tunneling ->
+                if (mime == hiddenDecoder) emptyList() else MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+            }
         // Start fast (1.5 s of picture in hand), but after a stall wait for 5 s before resuming: a stream
         // that hiccups once usually hiccups again, and a cushion turns the next ones into nothing.
         val loadControl = DefaultLoadControl.Builder()
@@ -160,6 +183,17 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
                 setHandleAudioBecomingNoisy(false)
                 setWakeMode(C.WAKE_MODE_NETWORK)
                 addListener(Listener())
+                // For reading a device's troubles from its log: which decoder took the picture, and whether it keeps up.
+                addAnalyticsListener(object : AnalyticsListener {
+                    override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                        Log.i(TAG, "video decoder: $decoderName")
+                        if (decoderName.startsWith("ffmpeg")) softwarePicture = true
+                    }
+
+                    override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                        Log.w(TAG, "dropped $droppedFrames frames in $elapsedMs ms")
+                    }
+                })
             }
     }
 
@@ -284,6 +318,11 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         }.build()
         if (!fresh && !live) resumeAt = maxOf(resumeAt, exo.currentPosition)
         fresh = false
+        if (softwarePicture) {
+            // What comes next may be for the TV's own decoder, which needs a surface nothing else has drawn on.
+            softwarePicture = false
+            freshSurface?.invoke()
+        }
         if (live) exo.setMediaItem(item) else exo.setMediaItem(item, resumeAt)
         exo.prepare()
         exo.playWhenReady = !paused
@@ -436,6 +475,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            undecodablePicture(tracks)?.let { noPicture(it); return }
             if (!subtitlesChosen && tracks.groups.isNotEmpty()) { subtitlesChosen = true; chooseSubtitles(tracks) }
             refreshTracks(tracks)
         }
@@ -443,6 +483,28 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         override fun onCues(cueGroup: CueGroup) {
             cues = cueGroup.cues
         }
+    }
+
+    /**
+     * The stream has a picture and this device has no decoder for any version of it: what it is
+     * ("HEVC 1920×1080"), else null. Left alone, the player would play the sound over a black screen
+     * and call that playing.
+     */
+    private fun undecodablePicture(tracks: Tracks): String? {
+        val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+        if (video.isEmpty() || video.any { it.isSupported }) return null
+        return pictureName(video.first().getTrackFormat(0))
+    }
+
+    /** There is no showing this stream here, and asking the provider again won't change that: say so and stop. */
+    private fun noPicture(what: String) {
+        Log.w(TAG, "no decoder for the picture: $what")
+        openTimer?.cancel(); openTimer = null
+        retry?.cancel(); retry = null
+        exo.stop()
+        recovering = false
+        lastError = "No decoder for $what"
+        status = PlayStatus.Failed(lastError, unplayable = what)
     }
 
     private fun describe(error: PlaybackException, http: Int?): String = when {
@@ -583,8 +645,24 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         }
     }
 
-    private companion object {
-        const val TAG = "TunerPlayer"
-        const val OPEN_TIMEOUT = 10_000L
+    companion object {
+        /** "HEVC 1920×1080", "H.264", "MPEG-2 720×576": a picture format as a viewer could repeat it. */
+        fun pictureName(format: Format): String {
+            val mime = format.sampleMimeType ?: format.codecs.orEmpty()
+            val codec = when {
+                "hevc" in mime || mime.startsWith("hvc") || mime.startsWith("hev") -> "HEVC"
+                "avc" in mime -> "H.264"
+                "av01" in mime -> "AV1"
+                "vp9" in mime || mime.startsWith("vp09") -> "VP9"
+                "mpeg2" in mime -> "MPEG-2"
+                "mp4v" in mime -> "MPEG-4"
+                "vvc" in mime -> "VVC"
+                else -> mime.substringAfter('/').ifEmpty { "unknown" }
+            }
+            return if (format.width > 0 && format.height > 0) "$codec ${format.width}×${format.height}" else codec
+        }
+
+        private const val TAG = "TunerPlayer"
+        private const val OPEN_TIMEOUT = 10_000L
     }
 }
