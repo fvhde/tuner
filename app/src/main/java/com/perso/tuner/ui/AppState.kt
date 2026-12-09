@@ -69,7 +69,7 @@ data class PlayState(
 /** One line of the player's "More" panel. [adjust]: ◀ ▶ change its value. */
 data class MoreRow(val icon: ImageVector, val label: String, val value: String, val hint: String, val act: String, val adjust: Boolean = false)
 
-const val SCORES_PER_PAGE = 9
+const val SCORES_PER_PAGE = 8
 
 data class SettingsState(val z: String = "cat", val nav: Int = 0, val cat: Int = 0, val i: Int = 0)
 data class SetupState(
@@ -693,6 +693,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
      * come, then today's results; the followed clubs' first in each. The match on this channel isn't among them.
      */
     fun otherScores(): List<Fixture> {
+        // Not before the match on this channel is known: listed among the others, it would show its score
+        // as it stands in the stadium, ahead of the picture.
+        if (!football.matched) return emptyList()
         val mine = watchedFixture()?.id
         val today = formatDay(now)
         fun rank(f: Fixture) = if (football.inPlay(f, now) || f.live) 0 else if (!f.settled) 1 else 2
@@ -704,7 +707,11 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
 
     private fun openScores() {
         football.refresh()
-        if (otherScores().isEmpty()) { toast(tr(if (football.fixtures.isEmpty()) "No match listed today" else "No other match today")); showOsd(); return }
+        if (otherScores().isEmpty()) {
+            toast(tr(if (football.fixtures.isEmpty()) "No match listed today" else if (!football.matched) "The scores will be there in a moment" else "No other match today"))
+            showOsd()
+            return
+        }
         osdJob?.cancel()
         play = play.copy(scores = true, scoresPage = 0, osd = false, sw = false, more = -1)
         armScores()

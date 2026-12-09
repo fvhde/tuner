@@ -1089,7 +1089,15 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         if (key == matchedFor) return
         match()
         matchedFor = key
+        matched = true
     }
+
+    /**
+     * True once it has been worked out which channel shows which match. Until then (the first seconds after
+     * launch) nobody can tell whether the channel on screen is showing one of the day's matches.
+     */
+    var matched by mutableStateOf(false)
+        private set
 
     private fun day(millis: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
 
@@ -1626,7 +1634,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         fixtures = emptyList(); channels = emptyMap(); announced = emptyMap(); byGuideId = emptyMap(); byChannel = emptyMap()
         found = emptyMap(); scannedFor = emptySet(); scannedAt = 0; listings = emptyList(); listingsAt = 0
         snapshots.clear(); detailAsked.clear(); fullAt.clear(); previews.clear(); previewAsked.clear(); error = null; remaining = null
-        days.clear(); dayAsked.clear(); dayError.clear(); apiAt.clear(); apiLive.clear(); marks.clear(); scoreCovered = emptySet(); scoresAt = 0; scheduleAt = 0; lines = emptyList(); ahead = emptyList(); aheadAt = 0; aliases.clear(); shownDays = emptyList(); ended.clear(); liveAt = 0; matchedFor = null; listingsTried = 0; scanTried = 0
+        days.clear(); dayAsked.clear(); dayError.clear(); apiAt.clear(); apiLive.clear(); marks.clear(); scoreCovered = emptySet(); scoresAt = 0; scheduleAt = 0; lines = emptyList(); ahead = emptyList(); aheadAt = 0; aliases.clear(); shownDays = emptyList(); ended.clear(); liveAt = 0; matchedFor = null; matched = false; listingsTried = 0; scanTried = 0
         cacheDir.listFiles { f -> f.name.startsWith("football-") }?.forEach { it.delete() }
     }
 

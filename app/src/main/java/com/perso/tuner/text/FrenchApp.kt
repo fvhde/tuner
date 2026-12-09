@@ -26,7 +26,7 @@ internal val FR_APP: Map<String, String> = mapOf(
     "OK  Show what is playing and how: format, decoder, bitrate" to "OK  Afficher ce qui est lu et comment : format, décodeur, débit",
     "OK  The other matches of the day, over the picture" to "OK  Les autres matchs du jour, par-dessus l'image",
     "delay|None" to "Aucun", "%d ms later" to "%d ms plus tard", "%d ms earlier" to "%d ms plus tôt",
-    "No match listed today" to "Aucun match aujourd'hui", "No other match today" to "Pas d'autre match aujourd'hui",
+    "No match listed today" to "Aucun match aujourd'hui", "The scores will be there in a moment" to "Les scores arrivent dans un instant", "No other match today" to "Pas d'autre match aujourd'hui",
     "Retry" to "Réessayer", "Try the %s stream" to "Essayer le flux %s", "other format" to "autre format",
     "This channel has no stream address" to "Cette chaîne n'a pas d'adresse de flux",
     "No subtitles on this channel" to "Pas de sous-titres sur cette chaîne", "No other audio track on this channel" to "Pas d'autre piste audio sur cette chaîne",

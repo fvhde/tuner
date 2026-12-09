@@ -191,7 +191,7 @@ private fun InfoPanel(app: AppState) {
         (tr("Sound delay") to app.soundDelayLabel()).takeIf { app.soundDelay != 0 },
     )
     // Below the strip of the other scores while that is up.
-    Box(Modifier.fillMaxSize().padding(start = 32.dp, top = if (app.play.scores) 226.dp else 76.dp), contentAlignment = Alignment.TopStart) {
+    Box(Modifier.fillMaxSize().padding(start = 32.dp, top = if (app.play.scores) 274.dp else 76.dp), contentAlignment = Alignment.TopStart) {
         Column(Modifier.width(560.dp).panel(18, Color(0xD90B0E14), white(.16f)).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             lines.forEach { (label, value) ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -203,7 +203,10 @@ private fun InfoPanel(app: AppState) {
     }
 }
 
-/** The day's other matches over the top of the picture: nine to a page, those being played first. */
+/**
+ * The day's other matches over the top of the picture, those being played first: eight to a page, in two
+ * columns. Three columns held more, but on a TV they cut every long club name short.
+ */
 @Composable
 private fun ScoresStrip(app: AppState) {
     val all = app.otherScores()
@@ -216,10 +219,10 @@ private fun ScoresStrip(app: AppState) {
                 Tx(tr("OTHER MATCHES") + if (pages > 1) "  ·  " + tr("%d OF %d", page + 1, pages) else "", 13, 800, text(.8f), Modifier.weight(1f), spacing = .06f)
                 Tx(tr(if (pages > 1) "◀ ▶  More      ▼  Close" else "▼  Close"), 14, color = text(.75f))
             }
-            shown.chunked(3).forEach { line ->
+            shown.chunked(2).forEach { line ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     line.forEach { f -> ScoreChip(app, f, Modifier.weight(1f)) }
-                    repeat(3 - line.size) { Box(Modifier.weight(1f)) }
+                    repeat(2 - line.size) { Box(Modifier.weight(1f)) }
                 }
             }
         }
@@ -229,13 +232,13 @@ private fun ScoresStrip(app: AppState) {
 @Composable
 private fun ScoreChip(app: AppState, f: com.perso.tuner.data.Fixture, modifier: Modifier) {
     val clock = app.football.clock(f)
-    Row(modifier.height(40.dp).round(12, white(.08f)).padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Tx(f.home.name, 15, 700, modifier = Modifier.weight(1f), align = TextAlign.End)
-        Crest(f.home, 22)
-        Tx(if (f.started && f.homeGoals != null) "${f.homeGoals} – ${f.awayGoals ?: 0}" else "–", 16, 800, modifier = Modifier.width(46.dp), align = TextAlign.Center)
-        Crest(f.away, 22)
-        Tx(f.away.name, 15, 700, modifier = Modifier.weight(1f))
-        Box(Modifier.width(54.dp), contentAlignment = Alignment.CenterEnd) {
+    Row(modifier.height(40.dp).round(12, white(.08f)).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Tx(f.home.name, 16, 700, modifier = Modifier.weight(1f), align = TextAlign.End)
+        Crest(f.home, 24)
+        Tx(if (f.started && f.homeGoals != null) "${f.homeGoals} – ${f.awayGoals ?: 0}" else "–", 17, 800, modifier = Modifier.width(50.dp), align = TextAlign.Center)
+        Crest(f.away, 24)
+        Tx(f.away.name, 16, 700, modifier = Modifier.weight(1f))
+        Box(Modifier.width(62.dp), contentAlignment = Alignment.CenterEnd) {
             if (f.live) LiveBadge(clock) else Tx(if (f.started || clock.isNotEmpty()) clock else formatTime(f.kickoff), 14, 800, text(.8f))
         }
     }
