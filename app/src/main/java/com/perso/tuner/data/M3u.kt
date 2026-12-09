@@ -1,5 +1,6 @@
 package com.perso.tuner.data
 
+import com.perso.tuner.text.tr
 import java.io.BufferedReader
 
 data class M3uEntry(
@@ -48,7 +49,7 @@ fun parseM3u(reader: BufferedReader, onEntry: (M3uEntry) -> Unit): String? {
                     val attrs = ATTR.findAll(inf).associate { it.groupValues[1].lowercase() to it.groupValues[2].trim() }
                     // The display name is whatever follows the last comma that is outside the quoted attributes.
                     val name = ATTR.replace(inf, "").substringAfter(',', "").trim()
-                        .ifEmpty { attrs["tvg-name"].orEmpty() }.ifEmpty { "Channel" }
+                        .ifEmpty { attrs["tvg-name"].orEmpty() }.ifEmpty { tr("Channel") }
                     onEntry(
                         M3uEntry(
                             name = name,

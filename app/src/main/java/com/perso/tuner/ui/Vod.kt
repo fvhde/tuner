@@ -15,6 +15,7 @@ import com.perso.tuner.data.Series
 import com.perso.tuner.data.SeriesInfo
 import com.perso.tuner.data.parseTitle
 import com.perso.tuner.player.PlayStatus
+import com.perso.tuner.text.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -47,7 +48,7 @@ const val GRID_COLS = 5
 const val GRID_ROWS = 2
 const val EPISODE_ROWS = 6
 
-fun durationLabel(secs: Int): String = if (secs <= 0) "" else if (secs >= 3600) "${secs / 3600}h ${"%02d".format(secs % 3600 / 60)}m" else "${secs / 60} min"
+fun durationLabel(secs: Int): String = if (secs <= 0) "" else if (secs >= 3600) tr("%dh %sm", secs / 3600, "%02d".format(secs % 3600 / 60)) else "${secs / 60} min"
 
 fun clock(millis: Long): String {
     val s = (millis / 1000).coerceAtLeast(0)
@@ -107,15 +108,15 @@ class Vod(private val app: AppState) {
     fun shelves(isMovies: Boolean): List<Shelf> = buildList {
         val prefix = if (isMovies) "m:" else "s:"
         val kind = if (isMovies) "movie" else "episode"
-        add(Shelf("", "LIBRARY", Icons.Folder, head = true))
-        add(Shelf("recent", "Recently added", Icons.Clock))
+        add(Shelf("", tr("LIBRARY"), Icons.Folder, head = true))
+        add(Shelf("recent", tr("Recently added"), Icons.Clock))
         val started = repo.continueWatching.count { it.kind == kind }
-        if (started > 0) add(Shelf("continue", "Continue watching", Icons.PlayCircle, started))
+        if (started > 0) add(Shelf("continue", tr("Continue watching"), Icons.PlayCircle, started))
         val mine = repo.favs.mapNotNull { f -> f.keys.count { it.startsWith(prefix) }.takeIf { it > 0 }?.let { Shelf("u:${f.id}", f.name, Icons.Star, it) } }
-        if (mine.isNotEmpty()) { add(Shelf("", "MY FOLDERS", Icons.Star, head = true)); addAll(mine) }
+        if (mine.isNotEmpty()) { add(Shelf("", tr("MY FOLDERS"), Icons.Star, head = true)); addAll(mine) }
         val cats = (if (isMovies) repo.vod.movieCategories else repo.vod.seriesCategories).filter { !it.hidden && repo.vod.count(it) > 0 }
         if (cats.isNotEmpty()) {
-            add(Shelf("", "PROVIDER", Icons.Folder, head = true))
+            add(Shelf("", tr("PROVIDER"), Icons.Folder, head = true))
             cats.forEach { add(Shelf("c:${it.key}", it.name, Icons.Folder, repo.vod.count(it))) }
         }
     }
@@ -249,17 +250,17 @@ class Vod(private val app: AppState) {
 
     fun movieButtons(): List<DetailButton> = buildList {
         if (movieProgress != null) {
-            add(DetailButton(Icons.Play, "Resume", "resume"))
-            add(DetailButton(Icons.Replay, "From start", "start"))
-        } else add(DetailButton(Icons.Play, "Play", "start"))
-        add(DetailButton(Icons.FolderAdd, "Save", "save"))
+            add(DetailButton(Icons.Play, tr("Resume"), "resume"))
+            add(DetailButton(Icons.Replay, tr("From start"), "start"))
+        } else add(DetailButton(Icons.Play, tr("Play"), "start"))
+        add(DetailButton(Icons.FolderAdd, tr("Save"), "save"))
     }
 
     private fun playMovie(fromStart: Boolean) {
         val m = movie ?: return
         val info = movieInfo
         val ext = info?.ext ?: m.ext
-        val url = repo.movieUrl(m.id, ext) ?: return app.toast("This movie has no stream address")
+        val url = repo.movieUrl(m.id, ext) ?: return app.toast(tr("This movie has no stream address"))
         val t = parseTitle(m.name)
         val sub = listOfNotNull(t.year ?: m.year, info?.genre, durationLabel(info?.durationSecs ?: 0).ifEmpty { null }).joinToString(" · ")
         start(VodPlay("m:${m.id}", "movie", t.name, sub, m.poster, url, m.id, ext), if (fromStart) 0 else movieProgress?.position ?: 0)
@@ -346,15 +347,15 @@ class Vod(private val app: AppState) {
         val season = seasons.getOrNull(s)
         val ep = season?.episodes?.getOrNull(e)
         val started = episodeProgress.isNotEmpty()
-        val label = if (season == null || ep == null) "Play" else "${if (started) "Resume" else "Play"} S${season.number} · E${ep.num}"
-        return listOf(DetailButton(Icons.Play, label, "resume"), DetailButton(Icons.FolderAdd, "Save", "save"))
+        val label = if (season == null || ep == null) tr("Play") else tr(if (started) "Resume" else "Play") + " S${season.number} · E${ep.num}"
+        return listOf(DetailButton(Icons.Play, label, "resume"), DetailButton(Icons.FolderAdd, tr("Save"), "save"))
     }
 
     private fun playEpisode(si: Int, ei: Int, fromStart: Boolean = false) {
         val s = show ?: return
         val season = seasons().getOrNull(si) ?: return
         val ep = season.episodes.getOrNull(ei) ?: return
-        val url = repo.episodeUrl(ep.id, ep.ext) ?: return app.toast("This episode has no stream address")
+        val url = repo.episodeUrl(ep.id, ep.ext) ?: return app.toast(tr("This episode has no stream address"))
         val nextEp = season.episodes.getOrNull(ei + 1) ?: seasons().getOrNull(si + 1)?.episodes?.firstOrNull()
         val p = episodeProgress["e:${ep.id}"]
         start(
@@ -413,9 +414,10 @@ class Vod(private val app: AppState) {
         OsdButton(Icons.Rewind, "", "rw"),
         OsdButton(if (app.player.paused) Icons.Play else Icons.Pause, "", "pause"),
         OsdButton(Icons.Forward, "", "ff"),
-        OsdButton(Icons.Subtitles, app.player.subtitleLabel ?: "Subtitles off", "sub"),
-        OsdButton(Icons.Audio, app.player.audioLabel ?: "Audio", "aud"),
-        OsdButton(Icons.FolderAdd, "Save", "save"),
+        OsdButton(Icons.Subtitles, app.player.subtitleLabel ?: tr("Subtitles off"), "sub"),
+        OsdButton(Icons.Audio, app.player.audioLabel ?: tr("Audio"), "aud"),
+        OsdButton(Icons.FolderAdd, tr("Save"), "save"),
+        OsdButton(Icons.Tune, "", "more"),
     )
 
     /** Called once a second while something on demand is on screen. */
@@ -474,6 +476,7 @@ class Vod(private val app: AppState) {
             }
             return true
         }
+        if (p.more >= 0) return app.kMore(k)
         when (k) {
             Key.Back -> return leave()
             Key.PlayPause -> { player.togglePause(); app.showOsd(); return true }
@@ -506,9 +509,10 @@ class Vod(private val app: AppState) {
                 "rw" -> player.seekBy(-30_000)
                 "ff" -> player.seekBy(30_000)
                 "pause" -> player.togglePause()
-                "sub" -> if (player.subtitleCount == 0) app.toast("No subtitles in this video") else player.cycleSubtitles()
-                "aud" -> if (player.audioCount < 2) app.toast("No other audio track in this video") else player.cycleAudio()
+                "sub" -> if (player.subtitleCount == 0) app.toast(tr("No subtitles in this video")) else player.cycleSubtitles()
+                "aud" -> if (player.audioCount < 2) app.toast(tr("No other audio track in this video")) else player.cycleAudio()
                 "save" -> p.vod?.let { app.openSave(saveKey(it), it.title) }
+                "more" -> { app.openMore(); return true }
             }
             else -> Unit
         }

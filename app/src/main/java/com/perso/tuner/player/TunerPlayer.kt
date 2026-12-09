@@ -1,6 +1,9 @@
 package com.perso.tuner.player
 
 import android.content.Context
+import android.media.MediaFormat
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
@@ -21,22 +24,30 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import com.perso.tuner.data.USER_AGENT
+import com.perso.tuner.text.tr
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -45,6 +56,7 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 sealed interface PlayStatus {
     data object Idle : PlayStatus
@@ -61,6 +73,28 @@ sealed interface PlayStatus {
      */
     data class Failed(val detail: String?, val unplayable: String? = null) : PlayStatus
 }
+
+/**
+ * What is being played, as the playback-info panel shows it: the picture and the sound as the stream
+ * describes them, what decodes each, and how the stream is arriving.
+ */
+data class PlaybackInfo(
+    /** "HEVC 1920×1080", and "HDR10" or "HLG" when the picture is one. */
+    val picture: String?, val hdr: String?,
+    /** Pictures a second, 0 while unknown. */
+    val frameRate: Float,
+    val pictureDecoder: String?, val softwarePicture: Boolean,
+    /** "Dolby Digital+ 5.1", and its language. (Not its sampling rate: streams in HE-AAC declare half of what is heard.) */
+    val sound: String?, val soundLanguage: String?,
+    val soundDecoder: String?,
+    /** "MPEG-TS", "HLS", "Matroska"… as far as the address tells. */
+    val container: String?,
+    /** What arrived over the last seconds, in megabits a second; for live TV that is the stream's own rate. */
+    val megabits: Float,
+    val bufferMs: Long,
+    /** Pictures the decoder was too late for, since this stream was opened. */
+    val dropped: Int,
+)
 
 /** When subtitles are switched on without being asked. */
 enum class SubtitleMode { Auto, Always, Off }
@@ -125,6 +159,32 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     private var softwarePicture = false
 
     /**
+     * Pictures a second of what is playing, 0 until known: what the stream says of itself, else what the
+     * time between its pictures shows. The screen is set to a matching rhythm from this (see MainActivity).
+     */
+    var frameRate by mutableFloatStateOf(0f)
+        private set
+
+    /**
+     * How much later than the picture the sound is played, in milliseconds (negative: earlier). For a TV
+     * or a sound bar that shows lips and voices out of step.
+     */
+    var soundDelay: Int
+        get() = (soundDelayUs / 1000).toInt()
+        set(v) { soundDelayUs = v.coerceIn(-MAX_SOUND_DELAY, MAX_SOUND_DELAY) * 1000L }
+
+    @Volatile
+    private var soundDelayUs = 0L
+
+    private val main = Handler(Looper.getMainLooper())
+    private val received = AtomicLong()
+    private val arrivals = ArrayDeque<Pair<Long, Long>>()
+    private var pictureDecoder: String? = null
+    private var soundDecoder: String? = null
+    private var dropped = 0
+    private val frameClock = FrameClock()
+
+    /**
      * A kind of video ("video/hevc") to pretend this device has no decoder for. Only set from adb, to see
      * on any device what a TV without that decoder shows.
      */
@@ -154,14 +214,18 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     val exo: ExoPlayer = run {
         // A stalled stream should become an error quickly, so that it can be reconnected.
         val client = http.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
-        val dataSource = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(client).setUserAgent(USER_AGENT))
+        val dataSource = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(client).setUserAgent(USER_AGENT)).setTransferListener(Counter())
         val extractors = DefaultExtractorsFactory()
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
             .setConstantBitrateSeekingEnabled(true)
         // Platform decoders first; the bundled FFmpeg ones take what the TV has no decoder for (DTS or
         // TrueHD sound; in software, HEVC pictures on an old set), and another decoder is tried when the
         // first one refuses a stream.
-        val renderers = NextRenderersFactory(context)
+        val renderers = object : NextRenderersFactory(context) {
+            // Every sound renderer plays through this one sink, the TV's decoders and the bundled ones alike.
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
+                super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)?.let { Shifted(it) }
+        }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector { mime, secure, tunneling ->
@@ -183,15 +247,27 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
                 setHandleAudioBecomingNoisy(false)
                 setWakeMode(C.WAKE_MODE_NETWORK)
                 addListener(Listener())
+                setVideoFrameMetadataListener(frameClock)
                 // For reading a device's troubles from its log: which decoder took the picture, and whether it keeps up.
                 addAnalyticsListener(object : AnalyticsListener {
                     override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
                         Log.i(TAG, "video decoder: $decoderName")
+                        pictureDecoder = decoderName
                         if (decoderName.startsWith("ffmpeg")) softwarePicture = true
+                    }
+
+                    override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                        soundDecoder = decoderName
+                    }
+
+                    override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+                        // A file usually says how many pictures a second it holds; a TV stream rarely does (see [FrameClock]).
+                        if (format.frameRate > 0f) { frameClock.declared = true; frameRate = standardRate(format.frameRate) }
                     }
 
                     override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
                         Log.w(TAG, "dropped $droppedFrames frames in $elapsedMs ms")
+                        dropped += droppedFrames
                     }
                 })
             }
@@ -221,6 +297,8 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         paused = false
         recovering = false
         cues = emptyList()
+        dropped = 0
+        arrivals.clear()
         status = PlayStatus.Loading
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO).clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -242,6 +320,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         duration = 0
         aspect = 0f
         videoHeight = 0
+        frameRate = 0f
         cues = emptyList()
         recovering = false
         status = PlayStatus.Idle
@@ -323,6 +402,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
             softwarePicture = false
             freshSurface?.invoke()
         }
+        frameClock.restart()
         if (live) exo.setMediaItem(item) else exo.setMediaItem(item, resumeAt)
         exo.prepare()
         exo.playWhenReady = !paused
@@ -399,7 +479,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
                 when (exo.playbackState) {
                     Player.STATE_BUFFERING -> if (everPlayed) {
                         if (bufferingSince == 0L) bufferingSince = now
-                        if (now - bufferingSince > (if (live) 12_000 else 25_000)) { bufferingSince = 0; trouble("The stream stopped sending") }
+                        if (now - bufferingSince > (if (live) 12_000 else 25_000)) { bufferingSince = 0; trouble(tr("The stream stopped sending")) }
                     }
                     Player.STATE_READY -> {
                         bufferingSince = 0
@@ -408,7 +488,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
                         // Not moving although nothing asked it to wait (another app borrowing the sound does).
                         else if (exo.playWhenReady && exo.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE && now - lastMove > 8_000) {
                             lastMove = now
-                            trouble("The picture froze")
+                            trouble(tr("The picture froze"))
                         }
                     }
                     else -> bufferingSince = 0
@@ -432,9 +512,9 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
                     val left = duration - exo.currentPosition
                     when {
                         // Live TV has no end: the provider dropped the connection.
-                        live -> trouble("The provider closed the stream")
+                        live -> trouble(tr("The provider closed the stream"))
                         // A movie that "ends" with half an hour to go was cut off, not finished.
-                        duration > 0 && left > 45_000 -> trouble("The connection was cut")
+                        duration > 0 && left > 45_000 -> trouble(tr("The connection was cut"))
                         else -> { cancelJobs(); onEnded?.invoke() }
                     }
                 }
@@ -503,19 +583,19 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         retry?.cancel(); retry = null
         exo.stop()
         recovering = false
-        lastError = "No decoder for $what"
+        lastError = tr("No decoder for %s", what)
         status = PlayStatus.Failed(lastError, unplayable = what)
     }
 
     private fun describe(error: PlaybackException, http: Int?): String = when {
-        http == 401 || http == 403 -> "HTTP $http · The provider refused this stream"
-        http == 404 -> "HTTP 404 · The provider doesn't have this stream"
-        http == 429 || http == 458 || http == 509 -> "HTTP $http · Too many connections on this account"
-        http != null -> "HTTP $http · Provider server error"
-        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "Can't connect to the provider"
-        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "The provider took too long to answer"
-        error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "The stream is in a format Tuner can't read"
-        error.errorCode in 4000..4999 -> "This TV can't decode the stream (${error.errorCodeName.removePrefix("ERROR_CODE_")})"
+        http == 401 || http == 403 -> "HTTP $http · " + tr("The provider refused this stream")
+        http == 404 -> "HTTP 404 · " + tr("The provider doesn't have this stream")
+        http == 429 || http == 458 || http == 509 -> "HTTP $http · " + tr("Too many connections on this account")
+        http != null -> "HTTP $http · " + tr("Provider server error")
+        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> tr("Can't connect to the provider")
+        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> tr("The provider took too long to answer")
+        error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> tr("The stream is in a format Tuner can't read")
+        error.errorCode in 4000..4999 -> tr("This TV can't decode the stream (%s)", error.errorCodeName.removePrefix("ERROR_CODE_"))
         else -> error.errorCodeName.removePrefix("ERROR_CODE_").replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
     }
 
@@ -588,10 +668,10 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     private fun refreshTracks(tracks: Tracks) {
         val audio = groups(tracks, C.TRACK_TYPE_AUDIO)
         audioCount = audio.size
-        audioLabel = audio.firstOrNull { it.isSelected }?.let { label(it, sound = true) ?: if (audio.size > 1) "Audio ${audio.indexOf(it) + 1}" else null }
+        audioLabel = audio.firstOrNull { it.isSelected }?.let { label(it, sound = true) ?: if (audio.size > 1) tr("Audio %d", audio.indexOf(it) + 1) else null }
         val text = groups(tracks, C.TRACK_TYPE_TEXT)
         subtitleCount = text.size
-        subtitleLabel = text.firstOrNull { it.isSelected }?.let { label(it, sound = false) ?: "Subtitles ${text.indexOf(it) + 1}" }
+        subtitleLabel = text.firstOrNull { it.isSelected }?.let { label(it, sound = false) ?: tr("Subtitles %d", text.indexOf(it) + 1) }
     }
 
     /** "Français · 5.1", "English (forced)": the language (or the provider's own label) plus what tells two tracks apart. */
@@ -602,7 +682,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         val extra = when {
             sound && format.channelCount >= 8 -> " · 7.1"
             sound && format.channelCount >= 6 -> " · 5.1"
-            !sound && isForced(format) -> " (forced)"
+            !sound && isForced(format) -> " " + tr("(forced)")
             else -> ""
         }
         return name + extra
@@ -633,6 +713,93 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         exo.trackSelectionParameters = params.build()
     }
 
+    // ---------------------------------------------------------------- rhythm, lip-sync and what the info panel shows
+
+    /**
+     * Works out how many pictures a second a stream shows from the time between them, for the streams that
+     * don't say (most TV channels). Called on the playback thread for every picture; it speaks once it has
+     * two seconds' worth, and again only if the answer changes.
+     */
+    private inner class FrameClock : VideoFrameMetadataListener {
+        /** The stream gave its own figure: that one is exact, nothing to measure. */
+        @Volatile var declared = false
+        @Volatile private var fresh = true
+        private var last = 0L
+        private val gaps = LongArray(48)
+        private var n = 0
+        private var said = 0f
+
+        fun restart() { declared = false; fresh = true }
+
+        override fun onVideoFrameAboutToBeRendered(presentationTimeUs: Long, releaseTimeNs: Long, format: Format, mediaFormat: MediaFormat?) {
+            if (declared) return
+            if (fresh) { fresh = false; n = 0; said = 0f; last = presentationTimeUs; return }
+            val gap = presentationTimeUs - last
+            last = presentationTimeUs
+            // A jump in the film or a hole in the stream says nothing about its rhythm.
+            if (gap <= 0 || gap > 250_000) { n = 0; return }
+            gaps[n++] = gap
+            if (n < gaps.size) return
+            n = 0
+            // Pictures the decoder skipped leave gaps twice as long: they are left out of the average.
+            val median = gaps.sorted()[gaps.size / 2]
+            val steady = gaps.filter { it < median * 3 / 2 }
+            val rate = standardRate(1_000_000f / (steady.sum().toFloat() / steady.size))
+            if (rate != said) { said = rate; main.post { if (!declared) frameRate = rate } }
+        }
+    }
+
+    /**
+     * The sound's own clock is what the picture follows. Reading it [soundDelay] ahead makes every picture
+     * come that much before its sound, which is the sound played that much later (and the other way round).
+     */
+    private inner class Shifted(sink: AudioSink) : ForwardingAudioSink(sink) {
+        override fun getCurrentPositionUs(sourceEnded: Boolean): Long =
+            super.getCurrentPositionUs(sourceEnded).let { if (it == AudioSink.CURRENT_POSITION_NOT_SET) it else it + soundDelayUs }
+    }
+
+    /** Counts what arrives from the provider, for the info panel's megabits a second. */
+    private inner class Counter : TransferListener {
+        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+            if (isNetwork) received.addAndGet(bytesTransferred.toLong())
+        }
+    }
+
+    /** What is playing right now, for the info panel, which asks once a second while it is up. Null when nothing plays. */
+    fun info(): PlaybackInfo? {
+        if (urls.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        arrivals.addLast(now to received.get())
+        while (arrivals.size > 6) arrivals.removeFirst()
+        val (t0, b0) = arrivals.first()
+        val megabits = if (now - t0 >= 900) (received.get() - b0) * 8f / (now - t0) / 1000f else 0f
+        val video = exo.videoFormat
+        val audio = exo.audioFormat
+        val url = urls.getOrNull(urlIndex).orEmpty().substringBefore('?').lowercase()
+        return PlaybackInfo(
+            picture = video?.let(::pictureName),
+            hdr = when (video?.colorInfo?.colorTransfer) { C.COLOR_TRANSFER_ST2084 -> "HDR10"; C.COLOR_TRANSFER_HLG -> "HLG"; else -> null },
+            frameRate = frameRate,
+            pictureDecoder = pictureDecoder.takeIf { video != null },
+            softwarePicture = pictureDecoder?.let(::isSoftware) == true,
+            sound = audio?.let(::soundName),
+            soundLanguage = audio?.language?.takeIf { it != "und" }?.let { Locale(it).getDisplayLanguage(Locale(it)) }?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() },
+            soundDecoder = soundDecoder.takeIf { audio != null },
+            container = when {
+                forceHls || url.endsWith(".m3u8") -> "HLS"
+                url.endsWith(".ts") -> "MPEG-TS"
+                url.endsWith(".mkv") -> "Matroska"
+                url.endsWith(".mp4") || url.endsWith(".m4v") -> "MP4"
+                url.endsWith(".avi") -> "AVI"
+                else -> null
+            },
+            megabits = megabits, bufferMs = exo.totalBufferedDuration, dropped = dropped,
+        )
+    }
+
     /**
      * ExoPlayer's own quick retries are kept for network hiccups (they resume a stream without anyone
      * noticing), but not when the provider answers "no" (403, 404, too many connections): repeating that
@@ -661,6 +828,35 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
             }
             return if (format.width > 0 && format.height > 0) "$codec ${format.width}×${format.height}" else codec
         }
+
+        /** "Dolby Digital+ 5.1", "AAC stereo": a sound format as a viewer could repeat it. */
+        fun soundName(format: Format): String {
+            val mime = format.sampleMimeType.orEmpty()
+            val codec = when {
+                "eac3" in mime -> "Dolby Digital+"
+                "ac3" in mime -> "Dolby Digital"
+                "ac4" in mime -> "Dolby AC-4"
+                "true-hd" in mime -> "Dolby TrueHD"
+                "dts" in mime -> "DTS"
+                "mp4a" in mime || "aac" in mime -> "AAC"
+                "mpeg-l2" in mime -> "MP2"
+                "mpeg" in mime -> "MP3"
+                "opus" in mime -> "Opus"
+                "vorbis" in mime -> "Vorbis"
+                "flac" in mime -> "FLAC"
+                "raw" in mime -> "PCM"
+                else -> mime.substringAfter('/').ifEmpty { tr("unknown") }
+            }
+            val layout = when (format.channelCount) { 1 -> tr("mono"); 2 -> tr("stereo"); 6 -> "5.1"; 8 -> "7.1"; else -> if (format.channelCount > 0) tr("%d channels", format.channelCount) else "" }
+            return listOf(codec, layout).filter { it.isNotEmpty() }.joinToString(" ")
+        }
+
+        /** True for a decoder that runs on the processor (the bundled ones, and Android's own) rather than on the TV's video chip. */
+        fun isSoftware(decoder: String): Boolean =
+            decoder.startsWith("ffmpeg") || decoder.startsWith("libgav1") || decoder.startsWith("c2.android.") || decoder.startsWith("OMX.google.")
+
+        /** The furthest the sound can be moved from the picture, either way, in milliseconds. */
+        const val MAX_SOUND_DELAY = 400
 
         private const val TAG = "TunerPlayer"
         private const val OPEN_TIMEOUT = 10_000L

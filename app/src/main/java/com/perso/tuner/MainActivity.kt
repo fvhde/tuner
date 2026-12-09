@@ -22,6 +22,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.perso.tuner.data.Playlist
 import com.perso.tuner.data.normalizeServer
+import com.perso.tuner.text.tr
 import com.perso.tuner.ui.AppState
 import com.perso.tuner.ui.Key
 import com.perso.tuner.ui.T
@@ -53,11 +54,25 @@ class MainActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
 
+        app.screenRates = { screenModes().map { it.refreshRate }.distinct().sorted() }
+        app.screenRate = { screen()?.refreshRate ?: 0f }
+
         setContent {
             // The screen stays on while something plays; idle on a menu, the TV may start its screensaver.
             val playing = app.player.status != com.perso.tuner.player.PlayStatus.Idle && !app.player.paused
             androidx.compose.runtime.LaunchedEffect(playing) {
                 if (playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            // The screen takes the rhythm of what plays, and goes back to its own once nothing has played for
+            // a moment (changing channel is not "nothing playing": the screen would blink twice for it).
+            val rate = app.player.frameRate
+            val idle = app.player.status == com.perso.tuner.player.PlayStatus.Idle
+            androidx.compose.runtime.LaunchedEffect(rate, idle, app.matchRate) {
+                when {
+                    !app.matchRate -> preferMode(0)
+                    idle -> { kotlinx.coroutines.delay(2500); preferMode(0) }
+                    rate > 0f -> followVideo(rate)
+                }
             }
             // The mocks are drawn at 1280×720. Scaling the density instead of every number keeps
             // the UI code in the mock's own units, on a 1080p panel as on a 4K one. A TV is exactly
@@ -70,6 +85,33 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun screen(): android.view.Display? =
+        if (android.os.Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
+
+    /** The modes this screen offers at the size it is running at now: they differ only by their refresh rate. */
+    private fun screenModes(): List<android.view.Display.Mode> {
+        val d = screen() ?: return emptyList()
+        val now = d.mode
+        return d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+    }
+
+    /** Asks for the mode whose refresh rate shows video of [rate] pictures a second evenly, when the present one doesn't and the screen has one. */
+    private fun followVideo(rate: Float) {
+        val now = screen()?.refreshRate ?: return
+        val modes = screenModes()
+        val wanted = com.perso.tuner.player.refreshRateFor(rate, now, modes.map { it.refreshRate }) ?: return
+        modes.firstOrNull { it.refreshRate == wanted }?.let {
+            android.util.Log.i("Tuner", "screen: ${now} Hz -> ${it.refreshRate} Hz for video at $rate a second")
+            preferMode(it.modeId)
+        }
+    }
+
+    /** [id] 0 hands the choice of mode back to the system. */
+    private fun preferMode(id: Int) {
+        if (window.attributes.preferredDisplayModeId == id) return
+        window.attributes = window.attributes.apply { preferredDisplayModeId = id }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -106,11 +148,11 @@ class MainActivity : ComponentActivity() {
         extras.getString("test_no_decoder")?.let { app.player.hiddenDecoder = it.takeIf { m -> '/' in m } }
         extras.getString("test_url")?.let { app.playTest(it, extras.getString("test_alt")) }
         val name = extras.getString("name").orEmpty()
-        extras.getString("m3u")?.let { return Playlist(Playlist.M3U, name.ifEmpty { "My playlist" }, url = it, epgUrl = extras.getString("epg").orEmpty()) }
+        extras.getString("m3u")?.let { return Playlist(Playlist.M3U, name.ifEmpty { tr("My playlist") }, url = it, epgUrl = extras.getString("epg").orEmpty()) }
         val server = extras.getString("server")?.let(::normalizeServer) ?: return null
         val user = extras.getString("user") ?: return null
         val pass = extras.getString("pass") ?: return null
-        return Playlist(Playlist.XTREAM, name.ifEmpty { "My provider" }, server = server, user = user, pass = pass)
+        return Playlist(Playlist.XTREAM, name.ifEmpty { tr("My provider") }, server = server, user = user, pass = pass)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.room.withTransaction
+import com.perso.tuner.text.tr
+import com.perso.tuner.text.trc
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -176,7 +178,7 @@ class Repo(context: Context) {
                     rows.forEach { movies += it.id }
                     dao.insertMovies(rows)
                 }
-                if (movies.isEmpty() && dao.movieIds().isNotEmpty()) throw ProviderException("the provider sent an empty movie list")
+                if (movies.isEmpty() && dao.movieIds().isNotEmpty()) throw ProviderException(tr("the provider sent an empty movie list"))
                 dao.movieIds().filter { it !in movies }.chunked(500).forEach { dao.deleteMoviesById(it) }
                 db.withTransaction { dao.deleteCategories(VOD); dao.insertCategories(movieCats) }
                 withContext(Dispatchers.Main) { vodSync = vodSync.copy(movies = movies.size) }
@@ -188,7 +190,7 @@ class Repo(context: Context) {
                     rows.forEach { shows += it.id }
                     dao.insertSeries(rows)
                 }
-                if (shows.isEmpty() && dao.seriesIds().isNotEmpty()) throw ProviderException("the provider sent an empty series list")
+                if (shows.isEmpty() && dao.seriesIds().isNotEmpty()) throw ProviderException(tr("the provider sent an empty series list"))
                 dao.seriesIds().filter { it !in shows }.chunked(500).forEach { dao.deleteSeriesById(it) }
                 db.withTransaction { dao.deleteCategories(SERIES); dao.insertCategories(seriesCats) }
                 withContext(Dispatchers.Main) { vodSync = vodSync.copy(series = shows.size) }
@@ -243,7 +245,7 @@ class Repo(context: Context) {
         sync = SyncState(running = true)
         return try {
             val (cats, chans, announcedEpg) = withContext(Dispatchers.IO) { if (p.isXtream) fetchXtream(p) else fetchM3u(p) }
-            if (chans.isEmpty()) throw ProviderException("The playlist has no live channels")
+            if (chans.isEmpty()) throw ProviderException(tr("The playlist has no live channels"))
             val lib = withContext(Dispatchers.IO) {
                 val hidden = dao.hiddenCategoryKeys().toHashSet()
                 // Another provider reuses the same channel ids for other channels: its stored guide must go.
@@ -267,7 +269,7 @@ class Repo(context: Context) {
             true
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            sync = sync.copy(running = false, error = e.message ?: "Something went wrong (${e.javaClass.simpleName})")
+            sync = sync.copy(running = false, error = e.message ?: tr("Something went wrong (%s)", e.javaClass.simpleName))
             false
         }
     }
@@ -299,7 +301,7 @@ class Repo(context: Context) {
         }
         progress { it.copy(channels = channels.size) }
         val categories = cats.mapIndexedTo(ArrayList()) { i, c -> Category("$LIVE:${c.id}", LIVE, tidyName(c.name), i) }
-        if (orphan) categories += Category("$LIVE:$NONE", LIVE, "Other", categories.size)
+        if (orphan) categories += Category("$LIVE:$NONE", LIVE, trc("folder", "Other"), categories.size)
         // Folders the provider lists but that hold no channel are noise in the tree.
         val used = channels.mapTo(HashSet()) { it.categoryKey }
         return Triple(categories.filter { it.key in used }, channels, null)
@@ -310,23 +312,24 @@ class Repo(context: Context) {
         val res = try {
             http.newCall(req).execute()
         } catch (e: IllegalArgumentException) {
-            throw ProviderException("The playlist address isn't valid")
+            throw ProviderException(tr("The playlist address isn't valid"))
         } catch (e: IOException) {
-            throw ProviderException("Can't reach the playlist (${e.message ?: e.javaClass.simpleName})")
+            throw ProviderException(tr("Can't reach the playlist (%s)", e.message ?: e.javaClass.simpleName))
         }
         res.use {
-            if (!res.isSuccessful) throw ProviderException("The playlist address answered with an error (HTTP ${res.code})")
+            if (!res.isSuccessful) throw ProviderException(tr("The playlist address answered with an error (HTTP %d)", res.code))
             progress { it.copy(connected = true) }
             val categories = LinkedHashMap<String, Category>()
             val channels = ArrayList<Channel>(12_000)
             val keys = HashSet<String>()
             val usedNumbers = HashSet<Int>()
-            val body = res.body ?: throw ProviderException("The playlist is empty")
+            val body = res.body ?: throw ProviderException(tr("The playlist is empty"))
             val epgUrl = body.byteStream().let(::maybeGunzip).bufferedReader().use { reader ->
                 parseM3u(reader) { e ->
                     if (isVodUrl(e.url)) return@parseM3u
+                    // Channels without a group go to a folder of Tuner's own: its key stays "Other", its name is translated.
                     val group = e.group ?: "Other"
-                    val cat = categories.getOrPut(group) { Category("$LIVE:g:$group", LIVE, tidyName(group), categories.size) }
+                    val cat = categories.getOrPut(group) { Category("$LIVE:g:$group", LIVE, if (e.group == null) trc("folder", "Other") else tidyName(group), categories.size) }
                     var key = "m:" + fnv64(e.url)
                     while (!keys.add(key)) key += "+"
                     val num = e.number?.takeIf { it > 0 && usedNumbers.add(it) } ?: (channels.size + 1).also { usedNumbers.add(it) }

@@ -129,6 +129,23 @@ then every few seconds, for as long as it takes.
   language). Subtitles come on by themselves only when the sound is in another language, plus the
   "forced" track that translates the odd foreign line; "Always" and "Off" are in Settings.
 
+- **The screen's rhythm:** French TV is 25 or 50 pictures a second and a TV's menus run at 60, which
+  makes every camera pan judder. While something plays, `MainActivity` asks for the display mode whose
+  refresh rate shows it evenly (`player/RefreshRate.kt`: 25 and 50 on 50 Hz, 24 on 24 or 120), through
+  the window's `preferredDisplayModeId`, and hands the choice back to the system once nothing has
+  played for 2.5 s (not sooner: a channel change must not make the screen blink twice). A screen
+  already in step is left alone, and so is one with a single rate. How many pictures a second a
+  stream has comes from the stream when it says (films do) and is otherwise measured from the time
+  between pictures (`TunerPlayer.FrameClock`): TV streams rarely say. Settings › Playback › Match the
+  screen to the video turns it off, and lists what the screen offers.
+- **Sound delay:** the picture follows the sound's clock, so the sound is moved by reading that clock
+  ahead or behind (`TunerPlayer.Shifted`, a wrapper round the audio sink that every sound renderer
+  uses). Up to 400 ms either way: past half a second the player would take it for a jump in the stream.
+- **Playback info** (the last button of the bar, then Playback info): format, decoder and whether it
+  is the TV's chip or software, megabits arriving, buffer, dropped frames, the screen's rate. It stays
+  up from channel to channel, so it is a plain pane rather than glass, which would keep reading the
+  picture back. The megabits come from a `TransferListener` on the data source.
+
 `tools/fake_provider.py` serves streams that fail on purpose (`/faulty/…`), and
 `adb shell am start -n com.perso.tuner/.MainActivity --es test_url URL` plays one on the TV without
 touching the playlist.
@@ -182,6 +199,17 @@ Getting to a match's figures while watching it:
   meetings: one call per match, kept on disk; this is the tab a match opens on before kick-off).
 - **Goal alerts** (Settings › Football, off by default): when another followed match scores, a banner
   says so after the data delay. They ride on the shared call below, every ten minutes.
+
+A club is followed from a match's menu or from a league table (OK on its line). The tables come
+from the scores service, which numbers clubs its own way, so a club picked there is kept under its
+short and full names (`FavouriteTeam.name` and `alias`) and recognised by name until a match listed
+by both services ties it to API-Football's number (`Football.learn`). Home's "next match" looks at
+the days in hand first, then at the scores service's next ten days (`Football.lookAhead`: one
+request every six hours at most, kept on disk, only while a club is followed).
+
+The other matches' scores can be called over the picture: ▼ while some are being played, or the
+last button of the playback bar at any time (`AppState.otherScores`, `ScoresStrip` in `ui/Play.kt`).
+It is the hub's list seen from the player and is kept current the same way, at no extra cost.
 
 ### Spending the 100 calls
 
@@ -253,6 +281,22 @@ panel stays open; it used to cost about thirty before the first look at the pane
   League, not the Europa League. It has no daily limit: a table is kept 15 minutes, the scorers an hour.
 
 `data/Football.kt` holds all of it; `FootballTest` runs against answers recorded from the real services.
+
+## Two languages
+
+The code is written in English and so are its texts. Whatever the viewer reads goes through
+`tr("…")` (`text/Lang.kt`), which looks the English text up in a French dictionary when French is the
+language (`text/French*.kt`, one file per part of the app) and falls back to the English. Arguments
+use `%s` and `%d`, counts go through `plural(n, one, many)`, and `trc(context, …)` tells apart an
+English word that needs two French ones. Names the code also tells things apart by (a Settings
+category, a tab, a statistic) stay English in the data and are translated where they are drawn.
+
+Nothing but a test keeps the code and the dictionary together: `FrenchTest` reads the sources and
+fails for any text given to `tr`, `trc` or `plural` that has no French entry, for a text with a
+`${template}` in it (it could not be looked up), and for a translation whose placeholders differ.
+It takes every string literal before the first comma of a `tr(…)` as a text, so a comparison with
+a literal must stay outside the call. The language follows the device unless Settings › Appearance ›
+Language says otherwise; dates use `Lang.locale`.
 
 ## Tools
 

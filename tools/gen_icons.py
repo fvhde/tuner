@@ -62,6 +62,7 @@ ICONS = {
     "BellOn": "notifications_active-fill",
     "StarOutline": "star",
     "Lineup": "groups",
+    "Tune": "tune",
 }
 
 out = [

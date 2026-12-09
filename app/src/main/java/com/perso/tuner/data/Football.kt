@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.perso.tuner.text.plural
+import com.perso.tuner.text.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,7 +54,7 @@ data class Fixture(
     /** Nothing more will happen: played, or called off. */
     val settled get() = finished || status in OFF_CODES
 
-    /** "67'", "HT", "FT", or nothing before kick-off. */
+    /** "67'", "HT", "FT", or nothing before kick-off. In English: [Football.clock] is what the screens read, and it translates. */
     val clock: String
         get() = when (status) {
             "HT" -> "HT"
@@ -103,7 +105,11 @@ data class Preview(
     val advice: String?, val chances: List<String>,
 )
 
-data class TableRow(val position: Int, val team: Team, val played: Int, val won: Int, val draw: Int, val lost: Int, val goalsFor: Int, val goalsAgainst: Int, val points: Int)
+data class TableRow(
+    val position: Int, val team: Team, val played: Int, val won: Int, val draw: Int, val lost: Int, val goalsFor: Int, val goalsAgainst: Int, val points: Int,
+    /** The club's name in full ("Olympique de Marseille"; [team] has the short one), for recognising it under either. */
+    val fullName: String = team.name,
+)
 data class ScorerRow(val name: String, val team: Team, val goals: Int, val assists: Int, val penalties: Int, val played: Int)
 
 /** The competitions football-data.org serves on its free tier, by its own codes. (It refuses the Europa League.) */
@@ -119,6 +125,7 @@ fun parseStandings(root: JsonObject): List<TableRow> =
             TableRow(
                 r.int("position") ?: return@mapNotNull null, club(r.obj("team")) ?: return@mapNotNull null, r.int("playedGames") ?: 0,
                 r.int("won") ?: 0, r.int("draw") ?: 0, r.int("lost") ?: 0, r.int("goalsFor") ?: 0, r.int("goalsAgainst") ?: 0, r.int("points") ?: 0,
+                fullName = r.obj("team")?.str("name").orEmpty(),
             )
         }
     }
@@ -176,6 +183,26 @@ fun parseFixtures(root: JsonObject): List<Fixture> =
         .filter { it.leagueId in COMPETITIONS }
         .sortedWith(compareBy({ it.kickoff }, { COMPETITIONS.keys.indexOf(it.leagueId) }))
 
+private val MATCHDAY = Regex("""Matchday (\d+)""")
+private val LEAGUE_STAGE = Regex("""League Stage - (\d+)""")
+private val GROUP_STAGE = Regex("""Group Stage - (\d+)""")
+private val GROUP = Regex("""Group (\w) - (\d+)""")
+
+/**
+ * A round as the data services name it ("Matchday 12", "League Stage - 6", "Quarter-finals"), in the language
+ * of the interface. The fixture keeps the name as it came (it is written to disk), and a name that isn't
+ * known here is given back as it is.
+ */
+fun roundName(round: String): String {
+    MATCHDAY.matchEntire(round)?.let { return tr("Matchday %s", it.groupValues[1]) }
+    LEAGUE_STAGE.matchEntire(round)?.let { return tr("League Stage - %s", it.groupValues[1]) }
+    GROUP_STAGE.matchEntire(round)?.let { return tr("Group Stage - %s", it.groupValues[1]) }
+    GROUP.matchEntire(round)?.let { return tr("Group %s - %s", it.groupValues[1], it.groupValues[2]) }
+    // "Round of 16", "Quarter-finals", "Final"…: the names without a number are in the dictionary as they come.
+    return tr(round)
+}
+
+// The labels are also what the screens look a figure up by: they stay in English here and are translated where they are drawn.
 private val STAT_ORDER = listOf(
     "Ball Possession" to "Possession", "expected_goals" to "Expected goals (xG)", "Total Shots" to "Shots",
     "Shots on Goal" to "Shots on target", "Shots insidebox" to "Shots inside the box", "Corner Kicks" to "Corners",
@@ -236,6 +263,7 @@ private fun detailOf(o: JsonObject, full: Boolean): MatchDetail? {
     return MatchDetail(fixture, events, stats, lineup(fixture.home.id), lineup(fixture.away.id), players, full)
 }
 
+// Labels drawn in the Form tab: in English here, translated where they are drawn.
 private val COMPARE = listOf("form" to "Recent form", "att" to "Attack", "def" to "Defence", "h2h" to "Head-to-head", "total" to "Overall")
 
 /** Reads the service's pre-match answer ("predictions"), keeping the facts and one line of its forecast. */
@@ -433,6 +461,10 @@ fun decodeFavourites(text: String): List<FavouriteTeam> = runCatching { plainJso
 
 /** Two spellings of one club, apart from the filler words ("FC", "AC"…). */
 fun sameClub(a: String, b: String): Boolean = clubWords(a).let { it.isNotEmpty() && it == clubWords(b) }
+
+/** True when [fav] goes by [name]: its own name or the one learnt from the other service. */
+fun namedLike(fav: FavouriteTeam, name: String): Boolean =
+    name.isNotBlank() && (sameClub(fav.name, name) || (fav.alias.isNotEmpty() && sameClub(fav.alias, name)))
 
 /** True when [t] is the club [fav]: by number when both have one, else by name. */
 fun isTeam(fav: FavouriteTeam, t: Team): Boolean =
@@ -780,8 +812,11 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
     private var clockNow by mutableStateOf(System.currentTimeMillis())
     fun tick(now: Long) { clockNow = now }
 
-    /** The clock of [f] as it stands now: its minute keeps running between two readings (see [runningClock]). */
-    fun clock(f: Fixture): String = if (f.status in RUNNING_CODES) runningClock(f, marks[f.id], clockNow) else f.clock
+    /**
+     * The clock of [f] as it stands now, in the language of the interface: its minute keeps running between two
+     * readings (see [runningClock]), and "HT", "FT", "Live"… are translated here, where every screen reads them.
+     */
+    fun clock(f: Fixture): String = tr(if (f.status in RUNNING_CODES) runningClock(f, marks[f.id], clockNow) else f.clock)
 
     /** Notes a reading of [f] that API-Football just gave. */
     private fun mark(f: Fixture, at: Long) {
@@ -862,6 +897,57 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
 
     fun unfollow(fav: FavouriteTeam) = keepFavourites(favourites - fav)
 
+    /** True when the club of a league table's line is followed. The tables come from the scores service, which numbers clubs its own way: names decide. */
+    fun follows(row: TableRow): Boolean = favourites.any { namedLike(it, row.team.name) || namedLike(it, row.fullName) }
+
+    /**
+     * Follows the club of a table's line, or stops following it: the way to pick a club on a day it doesn't
+     * play. It is kept under both its names, so that its matches are recognised whichever service lists them.
+     */
+    fun toggleFavourite(row: TableRow): Boolean {
+        val had = favourites.filter { namedLike(it, row.team.name) || namedLike(it, row.fullName) }
+        keepFavourites(if (had.isNotEmpty()) favourites - had.toSet() else favourites + FavouriteTeam(0, row.team.name, row.team.logo, alias = row.fullName))
+        if (had.isEmpty()) aheadAt = 0 // its coming matches are worth a look now
+        return had.isEmpty()
+    }
+
+    /** True when a followed club plays in [s], under any of the names the scores service gives its two sides. */
+    private fun oursLine(s: ScoreLine): Boolean = favourites.any { fav ->
+        namedLike(fav, s.homeName) || namedLike(fav, s.home.removeSuffix(s.homeName).trim()) || namedLike(fav, s.awayName) || namedLike(fav, s.away.removeSuffix(s.awayName).trim())
+    }
+
+    /** The scores service's matches of the ten days to come, read a few times a day for the followed clubs' next match. */
+    private var ahead by mutableStateOf(emptyList<ScoreLine>())
+    private var aheadAt = 0L
+
+    /**
+     * Looks ten days ahead for the followed clubs' next match: one request to the scores service (no daily
+     * limit), kept on disk and made again every six hours at most. Without it Home only knows of a match
+     * three days before it is played.
+     */
+    private suspend fun lookAhead() {
+        val now = System.currentTimeMillis()
+        if (!hasTablesKey || favourites.isEmpty() || now - aheadAt < 6 * HOUR) return
+        aheadAt = now
+        try {
+            ahead = withContext(Dispatchers.IO) {
+                val file = File(cacheDir, "football-ahead.json")
+                val text = if (file.exists() && now - file.lastModified() < 6 * HOUR) file.readText() else {
+                    val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+                    val url = "https://api.football-data.org/v4/matches?dateFrom=${day.format(Date(now))}&dateTo=${day.format(Date(now + 10 * DAY))}"
+                    repo.http.newCall(Request.Builder().url(url).header("X-Auth-Token", repo.prefs.footballDataKey).build()).execute().use { res ->
+                        if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
+                        res.body?.string().orEmpty().also { file.writeText(it) }
+                    }
+                }
+                parseScoreLines(json.parseToJsonElement(text) as JsonObject)
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            aheadAt = now - 6 * HOUR + 10 * MINUTE // a bonus: tried again in ten minutes, and nothing else waits for it
+        }
+    }
+
     private fun keepFavourites(list: List<FavouriteTeam>) {
         favourites = list
         repo.prefs.favouriteTeams = encodeFavourites(list)
@@ -880,7 +966,8 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
             if (fav.id == team.id && fav.alias == alias) fav
             else { changed = true; fav.copy(id = team.id, name = team.name, logo = team.logo ?: fav.logo, alias = alias) }
         }
-        if (changed) keepFavourites(next)
+        // A club followed once from a match and once from a table is one club.
+        if (changed) keepFavourites(next.distinctBy { if (it.id > 0) it.id.toString() else it.name })
     }
 
     /**
@@ -892,7 +979,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         val known = fixtures.filter { ours(it) && !it.settled && now < it.kickoff + 200 * MINUTE }
         known.filter { inPlay(it, now) }.minByOrNull { it.kickoff }?.let { return it }
         known.minByOrNull { it.kickoff }?.let { return it }
-        return lines.asSequence().filter { it.status == "NS" && it.kickoff > now }.map(::fixtureOf).filter { ours(it) }.minByOrNull { it.kickoff }
+        return (lines.asSequence() + ahead.asSequence()).filter { it.status == "NS" && it.kickoff > now && oursLine(it) }.minByOrNull { it.kickoff }?.let(::fixtureOf)
     }
 
     private fun utcDay(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
@@ -927,10 +1014,10 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         remaining // read: recompose after each call
         if (repo.prefs.footballCallsDay != utcDay()) return ""
         val kinds = kindsOf(repo.prefs.footballCallKinds)
-        fun n(key: String, one: String, many: String) = kinds[key]?.takeIf { it > 0 }?.let { "$it ${if (it == 1) one else many}" }
+        fun n(key: String) = kinds[key]?.takeIf { it > 0 }
         return listOfNotNull(
-            n("lists", "day list", "day lists"), n("live", "look at the live scores", "looks at the live scores"),
-            n("match", "match reading", "match readings"), n("form", "form guide", "form guides"),
+            n("lists")?.let { plural(it, "%d day list", "%d day lists") }, n("live")?.let { plural(it, "%d look at the live scores", "%d looks at the live scores") },
+            n("match")?.let { plural(it, "%d match reading", "%d match readings") }, n("form")?.let { plural(it, "%d form guide", "%d form guides") },
         ).joinToString(" · ")
     }
 
@@ -966,6 +1053,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
                     standIn(dates)
                 }
                 publish()
+                lookAhead()
                 failure?.let { if (days[dates[0]] == null) throw it }
                 error = null
                 // Who shows what: a French TV listing first (it knows the channel even when the guide doesn't)…
@@ -978,11 +1066,11 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
                 // …then the guide, read again when the fixtures change (a new day) or it has grown old.
                 if (ids.isNotEmpty() && (ids != scannedFor || now - scannedAt > 6 * HOUR) && now - scanTried > 10 * MINUTE) {
                     scanTried = now
-                    guideNote = "Reading your guide to find the channels…"
+                    guideNote = tr("Reading your guide to find the channels…")
                     val list = fixtures
                     val scan = withContext(Dispatchers.IO) { runCatching { scanGuide(list) } }
                     scan.onSuccess { found = it; scannedFor = ids; scannedAt = System.currentTimeMillis(); guideNote = "" }
-                        .onFailure { guideNote = "Your guide couldn't be read (${it.message ?: it.javaClass.simpleName})" }
+                        .onFailure { guideNote = tr("Your guide couldn't be read (%s)", it.message ?: it.javaClass.simpleName) }
                     rematch(ids)
                 }
             } catch (e: Exception) {
@@ -1029,9 +1117,9 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         if (held != null && !held.fromScores && !dayListDue(held.list, held.at, now, results, ended, scoreCovered)) return held.list
         // A stand-in list is replaced as soon as API-Football can be asked again, and not before.
         if (held?.fromScores == true && budgetLeft() <= 0) return held.list
-        if (held == null && budgetLeft() <= 0) throw ProviderException("Today's free calls to API-Football are used up. They come back at ${resetTime()}.")
+        if (held == null && budgetLeft() <= 0) throw ProviderException(tr("Today's free calls to API-Football are used up. They come back at %s.", resetTime()))
         // Whatever the reason, never twice in ten minutes for the same day.
-        if (now - (dayAsked[date] ?: 0) < 10 * MINUTE) return held?.list ?: throw ProviderException(dayError[date] ?: "Fixtures couldn't be loaded")
+        if (now - (dayAsked[date] ?: 0) < 10 * MINUTE) return held?.list ?: throw ProviderException(dayError[date] ?: tr("Fixtures couldn't be loaded"))
         dayAsked[date] = now
         return try {
             val list = withContext(Dispatchers.IO) {
@@ -1048,7 +1136,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
             days[date] = DayList(System.currentTimeMillis(), list)
             list
         } catch (e: IOException) {
-            dayError[date] = e.message ?: "Fixtures couldn't be loaded"
+            dayError[date] = e.message ?: tr("Fixtures couldn't be loaded")
             held?.list ?: throw e // yesterday's news beats none
         }
     }
@@ -1184,17 +1272,17 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
     private fun call(path: String, vararg query: Pair<String, String>): JsonObject {
         val base = repo.prefs.footballBase.ifBlank { "https://v3.football.api-sports.io" }.trimEnd('/')
         val url = "$base/$path".toHttpUrlOrNull()?.newBuilder()?.apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }?.build()
-            ?: throw ProviderException("The football data address isn't valid")
+            ?: throw ProviderException(tr("The football data address isn't valid"))
         val request = Request.Builder().url(url).header("x-apisports-key", repo.prefs.footballKey).build()
         val kind = when { path == "predictions" -> "form"; query.any { it.first == "live" } -> "live"; query.any { it.first == "id" } -> "match"; else -> "lists" }
         if (!spend(kind)) {
             scope.launch { remaining = 0 }
-            throw ProviderException("Today's free calls to API-Football are used up. They come back at ${resetTime()}.")
+            throw ProviderException(tr("Today's free calls to API-Football are used up. They come back at %s.", resetTime()))
         }
         val response = try {
             repo.http.newCall(request).execute()
         } catch (e: IOException) {
-            throw ProviderException("Can't reach the football data service")
+            throw ProviderException(tr("Can't reach the football data service"))
         }
         response.use { res ->
             // The service's own count wins when it is lower than ours (the key may be used elsewhere too).
@@ -1204,7 +1292,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
             val left = minOf(budgetLeft(), theirs ?: Int.MAX_VALUE)
             scope.launch { remaining = left }
             val root = runCatching { json.parseToJsonElement(res.body?.string().orEmpty()) as? JsonObject }.getOrNull()
-                ?: throw ProviderException("The football data service sent something unreadable (HTTP ${res.code})")
+                ?: throw ProviderException(tr("The football data service sent something unreadable (HTTP %d)", res.code))
             footballError(root)?.let {
                 // The service itself says the day's allowance is gone (the key is used elsewhere too): take its word.
                 if (it.contains("request limit", true)) {
@@ -1250,7 +1338,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
                         val body = res.body?.string().orEmpty()
                         if (!res.isSuccessful) {
                             val said = runCatching { (json.parseToJsonElement(body) as JsonObject).str("message") }.getOrNull()
-                            throw ProviderException(if (res.code == 429) "Too many requests in a minute; try again shortly" else said ?: "football-data.org answered HTTP ${res.code}")
+                            throw ProviderException(if (res.code == 429) tr("Too many requests in a minute; try again shortly") else said ?: tr("football-data.org answered HTTP %d", res.code))
                         }
                         body
                     }
@@ -1538,7 +1626,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         fixtures = emptyList(); channels = emptyMap(); announced = emptyMap(); byGuideId = emptyMap(); byChannel = emptyMap()
         found = emptyMap(); scannedFor = emptySet(); scannedAt = 0; listings = emptyList(); listingsAt = 0
         snapshots.clear(); detailAsked.clear(); fullAt.clear(); previews.clear(); previewAsked.clear(); error = null; remaining = null
-        days.clear(); dayAsked.clear(); dayError.clear(); apiAt.clear(); apiLive.clear(); marks.clear(); scoreCovered = emptySet(); scoresAt = 0; scheduleAt = 0; lines = emptyList(); aliases.clear(); shownDays = emptyList(); ended.clear(); liveAt = 0; matchedFor = null; listingsTried = 0; scanTried = 0
+        days.clear(); dayAsked.clear(); dayError.clear(); apiAt.clear(); apiLive.clear(); marks.clear(); scoreCovered = emptySet(); scoresAt = 0; scheduleAt = 0; lines = emptyList(); ahead = emptyList(); aheadAt = 0; aliases.clear(); shownDays = emptyList(); ended.clear(); liveAt = 0; matchedFor = null; listingsTried = 0; scanTried = 0
         cacheDir.listFiles { f -> f.name.startsWith("football-") }?.forEach { it.delete() }
     }
 

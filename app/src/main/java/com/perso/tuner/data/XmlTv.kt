@@ -1,5 +1,6 @@
 package com.perso.tuner.data
 
+import com.perso.tuner.text.tr
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedInputStream
 import java.io.InputStream
@@ -176,7 +177,7 @@ private fun walkXmlTv(
                     XmlPullParser.END_DOCUMENT -> return
                 }
             }
-            if (keep) onProgramme(key!!, start!!, stop!!, title ?: "No title", desc)
+            if (keep) onProgramme(key!!, start!!, stop!!, title ?: tr("No title"), desc)
         }
         event = parser.next()
     }

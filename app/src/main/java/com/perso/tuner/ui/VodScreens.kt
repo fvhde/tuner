@@ -46,6 +46,9 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.perso.tuner.data.PosterItem
 import com.perso.tuner.data.parseTitle
+import com.perso.tuner.text.Lang
+import com.perso.tuner.text.plural
+import com.perso.tuner.text.tr
 
 /** Stand-in for a poster or a still while it loads, or when the provider has none. */
 fun Modifier.thumb(hue: Float): Modifier = drawBehind {
@@ -116,13 +119,13 @@ fun BrowseScreen(app: AppState, isMovies: Boolean) {
         // 168 wide and 18 apart, inside the 16 the list leaves around itself for the focus ring.
         Column(Modifier.weight(1f).fillMaxHeight().onSizeChanged { cols = maxOf(GRID_COLS, ((it.width / density).toInt() - 40 + 18) / 186) }.padding(start = 2.dp, end = 6.dp)) {
             Row(Modifier.fillMaxWidth().height(42.dp).padding(start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tx(if (isMovies) "Movies" else "Series", 24, 800)
+                Tx(tr(if (isMovies) "Movies" else "Series"), 24, 800)
                 Tx("  ›  ${shelf?.name.orEmpty()}", 20, 700, text(.85f), Modifier.weight(1f))
                 Tx(
                     when {
-                        vod.loading -> "Loading…"
-                        app.repo.vodSync.running -> "Still downloading the catalogue…"
-                        else -> "${items.size} title${if (items.size == 1) "" else "s"}"
+                        vod.loading -> tr("Loading…")
+                        app.repo.vodSync.running -> tr("Still downloading the catalogue…")
+                        else -> plural(items.size, "%d title", "%d titles")
                     }, 15, color = text(.8f),
                 )
             }
@@ -139,7 +142,7 @@ fun BrowseScreen(app: AppState, isMovies: Boolean) {
                 }
             }
             if (items.isEmpty() && !vod.loading) {
-                Tx(if (app.repo.vodSync.running) "The catalogue is still downloading. It will show up here in a moment." else "Nothing in this folder.", 17, color = text(.85f), modifier = Modifier.padding(start = 14.dp))
+                Tx(tr(if (app.repo.vodSync.running) "The catalogue is still downloading. It will show up here in a moment." else "Nothing in this folder."), 17, color = text(.85f), modifier = Modifier.padding(start = 14.dp))
             }
             Spacer(Modifier.weight(1f))
             val focus = items.getOrNull(st.i)
@@ -147,7 +150,7 @@ fun BrowseScreen(app: AppState, isMovies: Boolean) {
                 val t = remember(focus.name) { parseTitle(focus.name) }
                 Column(Modifier.height(64.dp).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Tx(t.name, 24, 800)
-                    Tx(listOfNotNull(focus.year ?: t.year, focus.rating?.let { "★ ${"%.1f".format(it)}" }).plus(t.tags).joinToString(" · "), 16, color = text(.88f))
+                    Tx(listOfNotNull(focus.year ?: t.year, focus.rating?.let { "★ ${"%.1f".format(Lang.locale, it)}" }).plus(t.tags).joinToString(" · "), 16, color = text(.88f))
                 }
             } else Spacer(Modifier.height(64.dp))
         }
@@ -208,24 +211,24 @@ fun MovieDetailScreen(app: AppState) {
         Brush.horizontalGradient(0f to T.Base.copy(alpha = .94f), .55f to T.Base.copy(alpha = .55f), 1f to T.Base.copy(alpha = .15f)),
     )
     if (m == null) return
-    Crumb("Movies › ${app.repo.vod.movieCategories.firstOrNull { it.key == m.categoryKey }?.name ?: ""}")
+    Crumb("${tr("Movies")} › ${app.repo.vod.movieCategories.firstOrNull { it.key == m.categoryKey }?.name ?: ""}")
     Column(Modifier.padding(start = 44.dp, top = 80.dp).width(660.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Tx(t.name, 54, 800, maxLines = 2, lineHeight = 1.05f, spacing = -.03f)
         MetaChips(
             listOfNotNull(
                 info?.year ?: t.year ?: m.year, durationLabel(info?.durationSecs ?: 0).ifEmpty { null }, info?.genre,
-                (info?.rating ?: m.rating)?.let { "★ ${"%.1f".format(it)}" },
+                (info?.rating ?: m.rating)?.let { "★ ${"%.1f".format(Lang.locale, it)}" },
             ) + t.tags,
         )
         if (!info?.plot.isNullOrBlank()) Tx(info!!.plot!!, 18, color = text(.92f), maxLines = 5, lineHeight = 1.55f)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (!info?.director.isNullOrBlank()) Row { Tx("Director", 16, color = text(.75f), modifier = Modifier.width(96.dp)); Tx(info!!.director!!, 16) }
-            if (!info?.cast.isNullOrBlank()) Row { Tx("Cast", 16, color = text(.75f), modifier = Modifier.width(96.dp)); Tx(info!!.cast!!, 16, maxLines = 2, lineHeight = 1.4f) }
+            if (!info?.director.isNullOrBlank()) Row { Tx(tr("Director"), 16, color = text(.75f), modifier = Modifier.width(96.dp)); Tx(info!!.director!!, 16) }
+            if (!info?.cast.isNullOrBlank()) Row { Tx(tr("Cast"), 16, color = text(.75f), modifier = Modifier.width(96.dp)); Tx(info!!.cast!!, 16, maxLines = 2, lineHeight = 1.4f) }
         }
         vod.movieProgress?.let { p ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Bar(p.fraction, 5, white(.22f), modifier = Modifier.width(180.dp))
-                Tx("${minutesLabel(p.duration - p.position)} left", 16, color = text(.88f))
+                Tx(tr("%s left", minutesLabel(p.duration - p.position)), 16, color = text(.88f))
             }
         }
         Box(Modifier.padding(top = 4.dp)) { DetailButtons(vod.movieButtons(), if (d.z == "btn") d.i else -1) { i -> app.touch(false, press = true) { vod.mdet = d.copy(z = "btn", i = i) } } }
@@ -233,7 +236,7 @@ fun MovieDetailScreen(app: AppState) {
     if (vod.more.isNotEmpty()) {
         Box(Modifier.fillMaxSize().padding(end = 24.dp, bottom = 24.dp), contentAlignment = Alignment.BottomEnd) {
             Column(Modifier.width(480.dp).panel().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Tx("More like this", 17, 800)
+                Tx(tr("More like this"), 17, 800)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     vod.more.forEachIndexed { i, x -> Poster(x.name, x.poster, d.z == "more" && d.i == i, 103, 154, radius = 10, titleSize = 13, onTap = { app.touch(false, press = true) { vod.mdet = d.copy(z = "more", i = i) } }) }
                 }
@@ -257,13 +260,13 @@ fun SeriesDetailScreen(app: AppState) {
     )
     if (s == null) return
     val seasons = vod.seasons()
-    Crumb("Series › ${app.repo.vod.seriesCategories.firstOrNull { it.key == s.categoryKey }?.name?.take(40) ?: ""}")
+    Crumb("${tr("Series")} › ${app.repo.vod.seriesCategories.firstOrNull { it.key == s.categoryKey }?.name?.take(40) ?: ""}")
     Column(Modifier.padding(start = 44.dp, top = 80.dp).width(480.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Tx(t.name, 48, 800, maxLines = 3, lineHeight = 1.05f, spacing = -.03f)
         MetaChips(
             listOfNotNull(
-                s.year ?: t.year, seasons.size.takeIf { it > 0 }?.let { "$it season${if (it == 1) "" else "s"}" },
-                (info?.genre ?: s.genre)?.takeIf { it.isNotBlank() }, s.rating?.let { "★ ${"%.1f".format(it)}" },
+                s.year ?: t.year, seasons.size.takeIf { it > 0 }?.let { plural(it, "%d season", "%d seasons") },
+                (info?.genre ?: s.genre)?.takeIf { it.isNotBlank() }, s.rating?.let { "★ ${"%.1f".format(Lang.locale, it)}" },
             ) + t.tags,
         )
         val plot = info?.plot?.takeIf { it.isNotBlank() } ?: s.plot
@@ -274,7 +277,7 @@ fun SeriesDetailScreen(app: AppState) {
     Box(Modifier.fillMaxSize().padding(top = 20.dp, end = 20.dp, bottom = 20.dp), contentAlignment = Alignment.TopEnd) {
         Column(Modifier.width(660.dp).fillMaxHeight().panel(24).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (seasons.isEmpty()) {
-                Tx(if (vod.showLoading) "Loading episodes…" else "The provider lists no episodes for this series.", 17, color = text(.85f), modifier = Modifier.padding(8.dp))
+                Tx(tr(if (vod.showLoading) "Loading episodes…" else "The provider lists no episodes for this series."), 17, color = text(.85f), modifier = Modifier.padding(8.dp))
                 return@Column
             }
             val firstTab = windowTop(d.season, seasons.size, 4, lead = 1)
@@ -320,9 +323,9 @@ fun SeriesDetailScreen(app: AppState) {
                                 }
                                 Tx(
                                     when {
-                                        p == null -> e.plot?.takeIf { it.isNotBlank() } ?: "Not started"
-                                        p.finished -> "Watched"
-                                        else -> "${minutesLabel(p.duration - p.position)} left"
+                                        p == null -> e.plot?.takeIf { it.isNotBlank() } ?: tr("Not started")
+                                        p.finished -> tr("Watched")
+                                        else -> tr("%s left", minutesLabel(p.duration - p.position))
                                     }, 16, color = LocalSub.current,
                                 )
                             }

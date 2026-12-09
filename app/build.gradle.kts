@@ -108,3 +108,10 @@ dependencies {
     // A real XmlPullParser for the guide-file tests: the one in android.jar is a stub off the device.
     testImplementation("net.sf.kxml:kxml2:2.3.0")
 }
+
+// The unit tests read texts in English whatever the language of the machine they run on (the app's
+// texts follow the device's language, and so would the tests).
+tasks.withType<Test>().configureEach {
+    systemProperty("user.language", "en")
+    systemProperty("user.country", "US")
+}

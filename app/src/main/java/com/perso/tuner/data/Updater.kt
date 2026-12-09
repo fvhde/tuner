@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import com.perso.tuner.BuildConfig
+import com.perso.tuner.text.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -100,7 +101,7 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
         val apk = try {
             download(release)
         } catch (e: Exception) {
-            state = UpdateState.Failed(release, e.message ?: "download failed")
+            state = UpdateState.Failed(release, e.message ?: tr("download failed"))
             return
         }
         state = UpdateState.Available(release)
@@ -111,7 +112,7 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
                     .setDataAndType(uri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             )
-        }.onFailure { state = UpdateState.Failed(release, "this device has no installer to open") }
+        }.onFailure { state = UpdateState.Failed(release, tr("this device has no installer to open")) }
     }
 
     /** Back from Android's permission screen: carry on with the update if Tuner was switched on there. */
@@ -145,7 +146,7 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
         state = UpdateState.Downloading(release, 0)
         http.newCall(Request.Builder().url(release.apkUrl).build()).execute().use { response ->
             if (!response.isSuccessful) error("HTTP ${response.code}")
-            val body = response.body ?: error("empty answer")
+            val body = response.body ?: error(tr("empty answer"))
             val total = body.contentLength()
             body.byteStream().use { input ->
                 file.outputStream().use { output ->

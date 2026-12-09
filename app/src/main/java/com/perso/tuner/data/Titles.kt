@@ -72,8 +72,8 @@ fun parseTitle(raw: String): Title {
     return Title(s.ifEmpty { raw.trim() }, tags, year)
 }
 
-/** "Some Show (FR) FHD - S01E03 - The Ledger" → "The Ledger"; falls back to "Episode 3". */
-fun episodeTitle(raw: String, number: Int): String {
-    val m = EPISODE.find(raw) ?: return raw.trim().ifEmpty { "Episode $number" }
-    return m.groupValues[1].trim().ifEmpty { "Episode $number" }
+/** "Some Show (FR) FHD - S01E03 - The Ledger" → "The Ledger"; falls back to "Episode 3" ([fallback], which the caller gives in the viewer's language). */
+fun episodeTitle(raw: String, number: Int, fallback: String = "Episode $number"): String {
+    val m = EPISODE.find(raw) ?: return raw.trim().ifEmpty { fallback }
+    return m.groupValues[1].trim().ifEmpty { fallback }
 }

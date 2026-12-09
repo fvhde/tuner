@@ -26,6 +26,10 @@ import com.perso.tuner.data.Updater
 import com.perso.tuner.data.normalizeServer
 import com.perso.tuner.player.PlayStatus
 import com.perso.tuner.player.TunerPlayer
+import com.perso.tuner.text.Lang
+import com.perso.tuner.text.plural
+import com.perso.tuner.text.tr
+import com.perso.tuner.text.trc
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -55,7 +59,17 @@ data class PlayState(
     val vod: VodPlay? = null,
     /** On demand only: the focus is on the progress bar (◀ ▶ scrub) rather than on the buttons. */
     val bar: Boolean = false,
+    /** The line in focus of the "More" panel (sound delay, playback info, other scores); -1 while it is closed. */
+    val more: Int = -1,
+    /** The strip of the other matches' scores is up, on its page [scoresPage]. */
+    val scores: Boolean = false,
+    val scoresPage: Int = 0,
 )
+
+/** One line of the player's "More" panel. [adjust]: ◀ ▶ change its value. */
+data class MoreRow(val icon: ImageVector, val label: String, val value: String, val hint: String, val act: String, val adjust: Boolean = false)
+
+const val SCORES_PER_PAGE = 9
 
 data class SettingsState(val z: String = "cat", val nav: Int = 0, val cat: Int = 0, val i: Int = 0)
 data class SetupState(
@@ -123,14 +137,15 @@ data class SetupType(val icon: ImageVector, val name: String, val desc: String, 
 /** One cell of the guide grid. [none] marks the stand-in shown for a channel without guide data. */
 data class GuideCell(val prog: Prog, val none: Boolean = false)
 
-val SETUP_TYPES = listOf(
+/** Built each time it is asked for: its texts follow the interface's language. */
+val SETUP_TYPES get() = listOf(
     SetupType(
-        Icons.Link, "M3U playlist", "Paste a playlist URL. Add an XMLTV link for the guide.",
-        listOf(SetupField("Playlist name", "My playlist"), SetupField("Playlist URL", "http://…"), SetupField("Guide (XMLTV) URL · optional", "http://…")),
+        Icons.Link, tr("M3U playlist"), tr("Paste a playlist URL. Add an XMLTV link for the guide."),
+        listOf(SetupField(tr("Playlist name"), tr("My playlist")), SetupField(tr("Playlist URL"), "http://…"), SetupField(tr("Guide (XMLTV) URL · optional"), "http://…")),
     ),
     SetupType(
-        Icons.Key, "Xtream Codes", "Server, username and password from your provider. Guide included.",
-        listOf(SetupField("Playlist name", "My provider"), SetupField("Server URL", "http://host:port"), SetupField("Username", ""), SetupField("Password", "", secret = true)),
+        Icons.Key, "Xtream Codes", tr("Server, username and password from your provider. Guide included."),
+        listOf(SetupField(tr("Playlist name"), tr("My provider")), SetupField(tr("Server URL"), "http://host:port"), SetupField(tr("Username"), ""), SetupField(tr("Password"), "", secret = true)),
     ),
 )
 
@@ -142,6 +157,9 @@ val SET_CATEGORIES = listOf(
     SetCategory("Appearance", Icons.Palette),
     SetCategory("About", Icons.Info),
 )
+
+/** "50", "59.94": a refresh rate without the decimals it doesn't need. */
+fun hz(rate: Float): String = if (kotlin.math.abs(rate - Math.round(rate)) < 0.01f) Math.round(rate).toString() else "%.2f".format(java.util.Locale.US, rate)
 
 val LANGUAGES = listOf("fr", "en", "es", "de", "it", "pt", "ar")
 fun languageName(code: String): String = java.util.Locale(code).let { it.getDisplayLanguage(it) }.replaceFirstChar { c -> c.uppercase() }
@@ -169,12 +187,12 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     /** The top navigation. Movies and Series only show up when the playlist has some. */
     val nav: List<Pair<String, Screen>> by derivedStateOf {
         buildList {
-            add("Home" to Screen.Home); add("Football" to Screen.Football); add("Channels" to Screen.Channels)
-            if (repo.vod.movies > 0) add("Movies" to Screen.Movies)
-            if (repo.vod.series > 0) add("Series" to Screen.Series)
-            add("Guide" to Screen.Guide)
-            add("Search" to Screen.Search)
-            add("Settings" to Screen.Settings)
+            add(tr("Home") to Screen.Home); add(tr("Football") to Screen.Football); add(tr("Channels") to Screen.Channels)
+            if (repo.vod.movies > 0) add(tr("Movies") to Screen.Movies)
+            if (repo.vod.series > 0) add(tr("Series") to Screen.Series)
+            add(tr("Guide") to Screen.Guide)
+            add(tr("Search") to Screen.Search)
+            add(tr("Settings") to Screen.Settings)
         }
     }
     private fun navIndex(s: Screen) = nav.indexOfFirst { it.second == s }.coerceAtLeast(0)
@@ -271,6 +289,20 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     var liveFormat by mutableStateOf("ts")
         private set
 
+    /** The sound's delay on the picture in ms, and whether the screen follows the video's rhythm (see MainActivity). */
+    var soundDelay by mutableStateOf(0)
+        private set
+    var matchRate by mutableStateOf(true)
+        private set
+
+    /** The playback-info panel is up. It stays up from one channel to the next, to compare them. */
+    var playInfo by mutableStateOf(false)
+        private set
+
+    /** The refresh rates this screen offers at its present size, and the one it runs at now; set by the activity, which owns the screen. */
+    var screenRates: () -> List<Float> = { emptyList() }
+    var screenRate: () -> Float = { 0f }
+
     /** When the remote was last used. The glass only refreshes itself while this is a moment ago. */
     @Volatile
     var lastKeyAt = 0L
@@ -291,7 +323,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         val lib = repo.library
         buildList {
             repo.favs.forEach { f -> add(FolderEntry(FolderRef.User(f.id), f.name, f.keys.count { it.startsWith("c:") && lib.byKey.containsKey(it.drop(2)) })) }
-            add(FolderEntry(FolderRef.All, "All channels", lib.visibleChannels.size))
+            add(FolderEntry(FolderRef.All, tr("All channels"), lib.visibleChannels.size))
             lib.visibleCategories.forEach { add(FolderEntry(FolderRef.Cat(it.key), it.name, lib.byCategory[it.key]?.size ?: 0)) }
         }
     }
@@ -309,9 +341,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     }
 
     fun folderName(ref: FolderRef): String = when (ref) {
-        FolderRef.All -> "All channels"
-        is FolderRef.Cat -> repo.library.categoryByKey[ref.key]?.name ?: "Folder"
-        is FolderRef.User -> repo.favs.firstOrNull { it.id == ref.id }?.name ?: "Folder"
+        FolderRef.All -> tr("All channels")
+        is FolderRef.Cat -> repo.library.categoryByKey[ref.key]?.name ?: tr("Folder")
+        is FolderRef.User -> repo.favs.firstOrNull { it.id == ref.id }?.name ?: tr("Folder")
     }
 
     private fun folderIndex(ref: FolderRef) = folders.indexOfFirst { it.ref == ref }
@@ -323,6 +355,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     fun boot(fromIntent: Playlist?) {
         scope.launch {
             repo.load()
+            Lang.choice = repo.prefs.language
             showClock = repo.prefs.showClock
             motion = repo.prefs.motion
             glass = repo.prefs.glass
@@ -342,6 +375,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             football.onGoal = ::announceGoal
             startOnLast = repo.prefs.startOnLastChannel
             liveFormat = repo.prefs.liveFormat
+            soundDelay = repo.prefs.soundDelay
+            player.soundDelay = soundDelay
+            matchRate = repo.prefs.matchRate
             lastCh = repo.prefs.lastChannel
             recents = repo.prefs.recentChannels.map { it.substringBefore('\t') to it.substringAfter('\t', "").ifEmpty { null } }
             when {
@@ -397,7 +433,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     private fun syncVod() {
         scope.launch {
             repo.syncVod()
-            repo.vodSync.error?.let { toast("Movies and series couldn't be loaded: $it") }
+            repo.vodSync.error?.let { toast(tr("Movies and series couldn't be loaded: %s", it)) }
         }
     }
 
@@ -546,7 +582,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
 
     // ---------------------------------------------------------------- number entry
 
-    val numName: String get() = num.toIntOrNull()?.let { repo.library.byNumber(it)?.name } ?: "No match yet"
+    val numName: String get() = num.toIntOrNull()?.let { repo.library.byNumber(it)?.name } ?: tr("No match yet")
 
     fun digit(d: Char): Boolean {
         val liveScreen = screen == Screen.Home || screen == Screen.Guide || screen == Screen.Channels || (screen == Screen.Play && play.vod == null)
@@ -560,7 +596,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     private fun jump() {
         val n = num.toIntOrNull()
         num = ""
-        val target = n?.let { repo.library.byNumber(it) } ?: return toast("No channel $n in this playlist")
+        val target = n?.let { repo.library.byNumber(it) } ?: return toast(tr("No channel %s in this playlist", n.toString()))
         val own = FolderRef.Cat(target.categoryKey).let { if (folderIndex(it) >= 0) it else FolderRef.All }
         when (screen) {
             Screen.Guide -> {
@@ -587,13 +623,115 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         OsdButton(if (player.paused) Icons.Play else Icons.Pause, "", "pause"),
         OsdButton(Icons.Next, "", "next"),
         // Whenever a followed match is being played, on this channel or not.
-        OsdButton(Icons.Football, "Match", "match").takeIf { matchOnOffer() != null },
-        OsdButton(Icons.Clock, "Recent", "recent"),
-        OsdButton(Icons.List, "Channels", "sw"),
-        OsdButton(Icons.Subtitles, player.subtitleLabel ?: "Subtitles off", "sub"),
-        OsdButton(Icons.Audio, player.audioLabel ?: "Audio", "aud"),
-        OsdButton(Icons.FolderAdd, "Save", "save"),
+        OsdButton(Icons.Football, tr("Match"), "match").takeIf { matchOnOffer() != null },
+        OsdButton(Icons.Clock, tr("Recent"), "recent"),
+        OsdButton(Icons.List, tr("Channels"), "sw"),
+        OsdButton(Icons.Subtitles, player.subtitleLabel ?: tr("Subtitles off"), "sub"),
+        OsdButton(Icons.Audio, player.audioLabel ?: tr("Audio"), "aud"),
+        OsdButton(Icons.FolderAdd, trc("button", "Save"), "save"),
+        OsdButton(Icons.Tune, "", "more"),
     )
+
+    // ---------------------------------------------------------------- the player's "More" panel, its info and the other scores
+
+    /** Sound delay and playback info for anything that plays; the other matches' scores for live TV. */
+    fun moreRows(): List<MoreRow> = listOfNotNull(
+        MoreRow(
+            Icons.Audio, tr("Sound delay"), soundDelayLabel(),
+            tr("◀ ▶  Move the sound until lips and voices agree      OK  Back to none"), "delay", adjust = true,
+        ),
+        MoreRow(
+            Icons.Info, tr("Playback info"), tr(if (playInfo) "On" else "Off"),
+            tr(if (playInfo) "OK  Hide what is playing and how: format, decoder, bitrate" else "OK  Show what is playing and how: format, decoder, bitrate"), "info",
+        ),
+        MoreRow(Icons.Football, tr("Other scores"), "", tr("OK  The other matches of the day, over the picture"), "scores").takeIf { play.vod == null && football.hasKey },
+    )
+
+    internal fun openMore() {
+        osdJob?.cancel()
+        play = play.copy(more = 0, osd = false, sw = false, scores = false)
+    }
+
+    private fun closeMore() {
+        play = play.copy(more = -1)
+        showOsd()
+    }
+
+    internal fun aimMore(i: Int) { play = play.copy(more = i.coerceIn(0, moreRows().size - 1)) }
+
+    /** "None", "75 ms later", "50 ms earlier": the sound's delay as the panels and Settings show it. */
+    fun soundDelayLabel(): String = if (soundDelay == 0) trc("delay", "None") else tr(if (soundDelay > 0) "%d ms later" else "%d ms earlier", kotlin.math.abs(soundDelay))
+
+    /** ◀ ▶ on the sound delay: 25 ms at a time, as far as the player allows either way. */
+    private fun nudgeSound(steps: Int) {
+        val max = TunerPlayer.MAX_SOUND_DELAY
+        soundDelay = if (steps == 0) 0 else (soundDelay + steps * 25).coerceIn(-max, max)
+        player.soundDelay = soundDelay
+        repo.prefs.soundDelay = soundDelay
+    }
+
+    internal fun kMore(k: Key): Boolean {
+        val rows = moreRows()
+        val i = play.more.coerceIn(0, rows.size - 1)
+        val row = rows[i]
+        when (k) {
+            Key.Up, Key.Down -> play = play.copy(more = (i + if (k == Key.Up) -1 else 1).coerceIn(0, rows.size - 1))
+            Key.Left, Key.Right -> if (row.adjust) nudgeSound(if (k == Key.Left) -1 else 1)
+            Key.Ok -> when (row.act) {
+                "delay" -> nudgeSound(0)
+                "info" -> playInfo = !playInfo
+                "scores" -> { play = play.copy(more = -1); openScores() }
+            }
+            Key.Back, Key.Menu -> closeMore()
+            else -> Unit
+        }
+        return true
+    }
+
+    /**
+     * The other matches for the strip over the picture: those being played first, then today's still to
+     * come, then today's results; the followed clubs' first in each. The match on this channel isn't among them.
+     */
+    fun otherScores(): List<Fixture> {
+        val mine = watchedFixture()?.id
+        val today = formatDay(now)
+        fun rank(f: Fixture) = if (football.inPlay(f, now) || f.live) 0 else if (!f.settled) 1 else 2
+        return football.fixtures.filter { it.id != mine && (rank(it) == 0 || formatDay(it.kickoff) == today) }
+            .sortedWith(compareBy<Fixture>({ rank(it) }, { if (football.ours(it)) 0 else 1 }, { it.kickoff }))
+    }
+
+    private var scoresJob: Job? = null
+
+    private fun openScores() {
+        football.refresh()
+        if (otherScores().isEmpty()) { toast(tr(if (football.fixtures.isEmpty()) "No match listed today" else "No other match today")); showOsd(); return }
+        osdJob?.cancel()
+        play = play.copy(scores = true, scoresPage = 0, osd = false, sw = false, more = -1)
+        armScores()
+        footballTick()
+    }
+
+    /** The strip goes away by itself after a while without the remote. */
+    private fun armScores() {
+        scoresJob?.cancel()
+        scoresJob = scope.launch { delay(30_000); play = play.copy(scores = false) }
+    }
+
+    internal fun closeScores() {
+        scoresJob?.cancel()
+        play = play.copy(scores = false)
+    }
+
+    /** The strip only takes ◀ ▶ (its pages) and what closes it; every other key acts on the picture as usual. */
+    private fun kScores(k: Key): Boolean {
+        val pages = (otherScores().size + SCORES_PER_PAGE - 1) / SCORES_PER_PAGE
+        when (k) {
+            Key.Left, Key.Right -> if (pages > 1) { play = play.copy(scoresPage = (play.scoresPage + (if (k == Key.Left) -1 else 1) + pages) % pages); armScores() } else closeScores()
+            Key.Back, Key.Down -> closeScores()
+            else -> { closeScores(); return false }
+        }
+        return true
+    }
 
     /** The followed match on the channel being watched (found by Tuner, or chosen by the viewer from here), if any. */
     fun watchedFixture(): Fixture? {
@@ -622,12 +760,12 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     }
 
     fun errorRows(): List<ErrorRow> = buildList {
-        add(ErrorRow(Icons.Sync, "Retry", "", "retry"))
+        add(ErrorRow(Icons.Sync, tr("Retry"), "", "retry"))
         if (hasAltFormat && play.vod == null) {
             val next = if (play.alt) liveFormat else otherFormat
-            add(ErrorRow(Icons.Shuffle, "Try the ${if (next == "ts") "MPEG-TS" else "HLS"} stream", "other format", "alt"))
+            add(ErrorRow(Icons.Shuffle, tr("Try the %s stream", if (next == "ts") "MPEG-TS" else "HLS"), tr("other format"), "alt"))
         }
-        add(ErrorRow(Icons.Return, "Back", "", "back"))
+        add(ErrorRow(Icons.Return, tr("Back"), "", "back"))
     }
 
     private fun streamUrl(c: Channel, alt: Boolean) = repo.streamUrl(c, if (alt) otherFormat else liveFormat)
@@ -640,7 +778,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     private fun startStream(c: Channel, alt: Boolean, debounce: Boolean, force: Boolean = false) {
         val url = streamUrl(c, alt)
         streamJob?.cancel()
-        if (url == null) { toast("This channel has no stream address"); return }
+        if (url == null) { toast(tr("This channel has no stream address")); return }
         // Already on it (coming back from Home, say): don't reconnect.
         if (!force && player.currentUrl == url && player.status != PlayStatus.Idle && !failed) return
         streamJob = scope.launch {
@@ -662,7 +800,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             repo.prefs.recentChannels = recents.map { "${it.first}\t${it.second.orEmpty()}" }
         }
         if (prev != c.key || watchSince == 0L) watchSince = t
-        play = play.copy(ch = c.key, folder = f, osd = true, sw = false, ei = 0, alt = false, vod = null)
+        play = play.copy(ch = c.key, folder = f, osd = true, sw = false, ei = 0, alt = false, vod = null, more = -1, scores = false)
         if (!zapping) play = play.copy(btn = homeButton())
         lastCh = c.key
         repo.prefs.lastChannel = c.key
@@ -693,7 +831,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     /** A movie or an episode takes over the player screen. */
     internal fun startVod(v: VodPlay) {
         streamJob?.cancel()
-        play = play.copy(vod = v, btn = 1, osd = true, sw = false, ei = 0, bar = false)
+        play = play.copy(vod = v, btn = 1, osd = true, sw = false, ei = 0, bar = false, more = -1, scores = false)
         go(Screen.Play)
         armOsd()
     }
@@ -744,11 +882,12 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             "prev" -> zap(-1)
             "next" -> zap(1)
             "pause" -> player.togglePause()
-            "sub" -> if (player.subtitleCount == 0) toast("No subtitles on this channel") else player.cycleSubtitles()
-            "aud" -> if (player.audioCount < 2) toast("No other audio track on this channel") else player.cycleAudio()
+            "sub" -> if (player.subtitleCount == 0) toast(tr("No subtitles on this channel")) else player.cycleSubtitles()
+            "aud" -> if (player.audioCount < 2) toast(tr("No other audio track on this channel")) else player.cycleAudio()
             "sw" -> openSwitcher(recent = false)
             "recent" -> openSwitcher(recent = true)
             "save" -> if (c != null) openSave(c)
+            "more" -> openMore()
             // On a channel Tuner doesn't know to be showing a match, the panel opens ready to pick one.
             "match" -> matchOnOffer()?.let { openMatch(it.id, head = watchedFixture() == null) }
         }
@@ -802,6 +941,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             }
             return true
         }
+        if (p.more >= 0) return kMore(k)
+        if (p.scores && kScores(k)) return true
         when (k) {
             Key.Back -> return back()
             Key.ChUp -> { zap(1); return true }
@@ -814,8 +955,10 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             // Straight from the picture: ◀ pulls out the channels watched last, ▶ the match being played.
             if (k == Key.Left) { openSwitcher(recent = true); return true }
             if (k == Key.Right) matchOnOffer()?.let { openMatch(it.id, head = watchedFixture() == null); return true }
-            // ▲ or OK brings the bar up; ▼ has nothing to put away.
-            if (k != Key.Down) { play = p.copy(osd = true, btn = homeButton()); armOsd() }
+            // ▼ has no bar to put away: while other matches are being played, it brings their scores up instead.
+            if (k == Key.Down) { if (football.hasKey && otherScores().any { football.inPlay(it, now) || it.live }) openScores(); return true }
+            // ▲ or OK brings the bar up.
+            play = play.copy(osd = true, btn = homeButton()); armOsd()
             return true
         }
         val buttons = osdButtons()
@@ -927,11 +1070,11 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     fun guideCells(c: Channel, win: Long): List<GuideCell> {
         val progs = epg.cache[c.key]
         if (progs.isNullOrEmpty()) {
-            return listOf(GuideCell(Prog(win, win + GUIDE_WINDOW, if (progs == null) "Loading…" else "No guide data", null), none = true))
+            return listOf(GuideCell(Prog(win, win + GUIDE_WINDOW, tr(if (progs == null) "Loading…" else "No guide data"), null), none = true))
         }
         val end = win + GUIDE_WINDOW
         val cells = progs.filter { minOf(it.end, end) - maxOf(it.start, win) >= GUIDE_WINDOW / 10 }.map { GuideCell(it) }
-        return cells.ifEmpty { listOf(GuideCell(Prog(win, end, "No guide data", null), none = true)) }
+        return cells.ifEmpty { listOf(GuideCell(Prog(win, end, tr("No guide data"), null), none = true)) }
     }
 
     fun focusedCell(cells: List<GuideCell>, t: Long, win: Long): Int {
@@ -1036,15 +1179,15 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                 if (m.i < favs.size) {
                     val f = favs[m.i]
                     val added = repo.toggleFav(f.id, m.key)
-                    toast(if (added) "Saved to ${f.name}" else "Removed from ${f.name}")
+                    toast(tr(if (added) "Saved to %s" else "Removed from %s", f.name))
                 } else {
                     val used = favs.mapTo(HashSet()) { it.name }
-                    val name = generateSequence(1) { it + 1 }.map { "My folder $it" }.first { it !in used }
+                    val name = generateSequence(1) { it + 1 }.map { tr("My folder %d", it) }.first { it !in used }
                     // A new folder lands above the provider folders: keep the channels screen on the same one.
                     val shift = ch.tree >= favs.size
                     repo.createFolder(name, m.key)
                     if (shift) ch = ch.copy(tree = ch.tree + 1)
-                    toast("Created $name")
+                    toast(tr("Created %s", name))
                 }
             }
             else -> Unit
@@ -1063,7 +1206,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         return football.fixtures.groupBy { formatDay(it.kickoff) }.entries
             .sortedBy { (day, _) -> order.indexOf(day).let { if (it < 0) order.size else it } }
             .flatMap { (day, list) ->
-                val title = when (day) { today -> "TODAY · $day"; tomorrow -> "TOMORROW · $day"; yesterday -> "YESTERDAY · RESULTS"; else -> day }.uppercase()
+                val title = when (day) { today -> tr("TODAY · %s", day); tomorrow -> tr("TOMORROW · %s", day); yesterday -> tr("YESTERDAY · RESULTS"); else -> day }.uppercase()
                 // The followed clubs' matches open each day.
                 listOf(HubLine.Head(title)) + list.sortedByDescending { football.ours(it) }.map { HubLine.Match(it) }
             }
@@ -1074,6 +1217,10 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         val code = TABLE_COMPETITIONS[foot.comp.coerceIn(0, TABLE_COMPETITIONS.size - 1)].first
         when (foot.tab) { 1 -> football.loadTable(code); 2 -> football.loadScorers(code) }
     }
+
+    /** The line in focus of the league table, when the focus is in one. */
+    fun tableRow(): com.perso.tuner.data.TableRow? =
+        if (screen == Screen.Football && foot.tab == 1 && foot.z == "table") football.tables[TABLE_COMPETITIONS[foot.comp.coerceIn(0, TABLE_COMPETITIONS.size - 1)].first]?.getOrNull(foot.row) else null
 
     private fun hubRows(): Int {
         val code = TABLE_COMPETITIONS[foot.comp.coerceIn(0, TABLE_COMPETITIONS.size - 1)].first
@@ -1100,7 +1247,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                     // The menu goes round: up from its head lands on its last line, the quick way to the reminder.
                     Key.Up -> foot = st.copy(side = last)
                     Key.Ok -> (if (st.team > 0) match.away else match.home).let { t ->
-                        toast(if (football.toggleFavourite(t)) "Following ${t.name}: its matches come first" else "No longer following ${t.name}")
+                        toast(tr(if (football.toggleFavourite(t)) "Following %s: its matches come first" else "No longer following %s", t.name))
                         // The day's matches have just been put in a new order: stay on this one.
                         hubLines().indexOfFirst { it is HubLine.Match && it.fixture.id == match.id }.takeIf { it >= 0 }?.let { foot = st.copy(i = it) }
                     }
@@ -1142,6 +1289,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             } else when (k) {
                 Key.Up -> foot = if (st.row == 0) st.copy(z = "comp") else st.copy(row = st.row - 1)
                 Key.Down -> foot = st.copy(row = (st.row + 1).coerceAtMost(maxOf(0, hubRows() - 1)))
+                // A table is where a club can be followed on a day it doesn't play.
+                Key.Ok -> tableRow()?.let { r -> toast(tr(if (football.toggleFavourite(r)) "Following %s: its matches come first" else "No longer following %s", r.team.name)) }
                 else -> Unit
             }
             return true
@@ -1192,7 +1341,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         if (!booted || failed) return
         lastKeyAt = System.currentTimeMillis()
         when {
-            play.sw -> key(Key.Back)
+            play.sw || play.more >= 0 -> key(Key.Back)
+            play.scores -> closeScores()
             play.osd -> hideOsd()
             else -> showOsd()
         }
@@ -1267,13 +1417,21 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     /** The followed clubs' match offered on Home: the one being played, else their next. */
     fun homeMatch(): Fixture? = if (football.hasKey) football.nextOurs(now) else null
 
-    /** "Live", "21:00", "Tomorrow 21:00" or "Sat 21:00". */
-    fun matchWhen(f: Fixture): String = when {
-        f.live || (now >= f.kickoff && football.inPlay(f, now)) -> "Live"
-        formatDay(f.kickoff) == formatDay(now) -> formatTime(f.kickoff)
-        formatDay(f.kickoff) == formatDay(now + 24 * 60 * MINUTE) -> "Tomorrow ${formatTime(f.kickoff)}"
-        else -> java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.ENGLISH).format(java.util.Date(f.kickoff))
+    private fun playing(f: Fixture) = f.live || (now >= f.kickoff && football.inPlay(f, now))
+
+    /** The day of [f], as far as it needs saying: nothing for today, "Tomorrow", "Sat", or "Sat 20 Dec" beyond the week (to tell two Saturdays apart). */
+    private fun matchDate(f: Fixture): String = when {
+        formatDay(f.kickoff) == formatDay(now) -> ""
+        formatDay(f.kickoff) == formatDay(now + 24 * 60 * MINUTE) -> tr("Tomorrow")
+        else -> java.text.SimpleDateFormat(if (f.kickoff - now < 6 * 24 * 60 * MINUTE) "EEE" else "EEE d MMM", Lang.locale).format(java.util.Date(f.kickoff)).replaceFirstChar { it.uppercase() }
     }
+
+    /** "Live", "21:00", "Tomorrow 21:00" or "Sat 21:00". */
+    fun matchWhen(f: Fixture): String = if (playing(f)) tr("Live") else listOf(matchDate(f), formatTime(f.kickoff)).filter { it.isNotEmpty() }.joinToString(" ")
+
+    /** The two halves of [matchWhen] for Home's large display: "Live" or the kick-off time, and under it the day. */
+    fun matchTime(f: Fixture): String = if (playing(f)) tr("Live") else formatTime(f.kickoff)
+    fun matchDay(f: Fixture): String = if (playing(f)) tr("Being played now") else matchDate(f).ifEmpty { tr("Today") }
 
     /**
      * Goes to [f]: to the channel showing it when it is on or about to be ([watch]: whenever a channel is
@@ -1308,7 +1466,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         val on = !reminderOn(f)
         reminders = reminders.filterNot { reminderId(it.fixture) == f.id } + Reminder(f, on)
         repo.prefs.matchReminders = encodeReminders(reminders)
-        toast(if (on) "Reminder set: 5 min before ${f.home.name} – ${f.away.name}" else "No reminder for ${f.home.name} – ${f.away.name}", 3200)
+        toast(tr(if (on) "Reminder set: 5 min before %s – %s" else "No reminder for %s – %s", f.home.name, f.away.name), 3200)
     }
 
     private fun closeMatchPrompt() { promptJob?.cancel(); matchPrompt = null }
@@ -1342,7 +1500,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             football.refresh()
             delay(3000)
             val t = System.currentTimeMillis()
-            football.fixtures.filter { !it.settled }.minByOrNull { kotlin.math.abs(it.kickoff - t) }?.let { remind(it, t) } ?: toast("No match listed to remind of")
+            football.fixtures.filter { !it.settled }.minByOrNull { kotlin.math.abs(it.kickoff - t) }?.let { remind(it, t) } ?: toast(tr("No match listed to remind of"))
         }
     }
 
@@ -1352,7 +1510,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         scope.launch {
             delay(footballDelay * 1000L)
             val scorer = if (homeScored) f.home.name else f.away.name
-            toast("GOAL $scorer  ·  ${f.home.name} ${f.homeGoals ?: 0}–${f.awayGoals ?: 0} ${f.away.name}${football.clock(f).let { if (it.isNotEmpty()) "  $it" else "" }}", 6000)
+            toast(tr("GOAL %s", scorer) + "  ·  ${f.home.name} ${f.homeGoals ?: 0}–${f.awayGoals ?: 0} ${f.away.name}${football.clock(f).let { if (it.isNotEmpty()) "  $it" else "" }}", 6000)
         }
     }
 
@@ -1435,7 +1593,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         // The lists come from memory and disk: the service is only asked when a day is missing or due.
         // A followed club or a reminder is a reason to have them too, wherever the viewer is.
         val wanted = screen != Screen.Setup && (football.favourites.isNotEmpty() || reminders.any { it.on })
-        if (hub || livePlay || matchPanel != null || wanted) football.refresh(results = hub)
+        // The strip of the other scores is the hub's list of matches seen from the picture: it is kept up to date the same way.
+        val strip = livePlay && play.scores
+        if (hub || livePlay || matchPanel != null || wanted) football.refresh(results = hub || strip)
         checkReminders(t)
         val watched = if (livePlay) watchedFixture() else null
         if (matchPanel != null) {
@@ -1443,7 +1603,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         } else if (watched != null && football.inPlay(watched, t) && t - watchSince > 20_000) {
             football.refreshDetail(watched.id, 10 * MINUTE, background = true)
         }
-        if (hub && foot.tab == 0 && matchPanel == null && t - lastKeyAt < 10 * MINUTE) football.refreshLive(5 * MINUTE, clock = true)
+        if (strip || (hub && foot.tab == 0 && matchPanel == null && t - lastKeyAt < 10 * MINUTE)) football.refreshLive(5 * MINUTE, clock = true)
         // The other matches' scores, for the goal alerts: from the scores service where it follows them (free),
         // and the same shared call every ten minutes.
         else if (livePlay && (goalAlerts == 2 || (goalAlerts == 1 && watched != null))) { football.refreshScores(2 * MINUTE); football.refreshLive(10 * MINUTE) }
@@ -1475,7 +1635,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         if (url.trim() == repo.prefs.extraGuide) return
         repo.prefs.extraGuide = url
         epg.reset()
-        toast(if (url.isBlank()) "Second guide removed" else "Second guide set · it fills in as you browse")
+        toast(tr(if (url.isBlank()) "Second guide removed" else "Second guide set · it fills in as you browse"))
     }
 
     fun setPrompt(text: String) { prompt = prompt?.copy(value = text) }
@@ -1509,9 +1669,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             val channels = repo.library.visibleChannels.asSequence().filter { it.name.contains(needle, ignoreCase = true) }.take(5).toList()
             val like = "%" + needle.replace("%", "").replace("_", " ") + "%"
             val (movies, shows) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repo.dao.searchMovies(like, 6) to repo.dao.searchSeries(like, 6) }
-            searchResults = channels.map { c -> SearchResult("CHANNEL", c.name, listOfNotNull(c.num.toString(), epg.cache[c.key]?.let { l -> l.firstOrNull { it.start <= now && it.end > now }?.title }).joinToString(" · ")) { playLive(c) } } +
-                movies.map { m -> val t = com.perso.tuner.data.parseTitle(m.name); SearchResult("MOVIE", t.name, listOfNotNull(m.year ?: t.year).plus(t.tags).joinToString(" · ")) { vod.openMovie(m.id) } } +
-                shows.map { s -> val t = com.perso.tuner.data.parseTitle(s.name); SearchResult("SERIES", t.name, listOfNotNull(s.year ?: t.year).plus(t.tags).joinToString(" · ")) { vod.openSeries(s.id) } }
+            searchResults = channels.map { c -> SearchResult(tr("CHANNEL"), c.name, listOfNotNull(c.num.toString(), epg.cache[c.key]?.let { l -> l.firstOrNull { it.start <= now && it.end > now }?.title }).joinToString(" · ")) { playLive(c) } } +
+                movies.map { m -> val t = com.perso.tuner.data.parseTitle(m.name); SearchResult(tr("MOVIE"), t.name, listOfNotNull(m.year ?: t.year).plus(t.tags).joinToString(" · ")) { vod.openMovie(m.id) } } +
+                shows.map { s -> val t = com.perso.tuner.data.parseTitle(s.name); SearchResult(tr("SERIES"), t.name, listOfNotNull(s.year ?: t.year).plus(t.tags).joinToString(" · ")) { vod.openSeries(s.id) } }
             epg.request(channels)
         }
     }
@@ -1560,128 +1720,145 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         return when (SET_CATEGORIES[cat].name) {
             "Playlist" -> listOf(
                 SetRow(
-                    p?.name?.ifBlank { null } ?: "Playlist",
+                    p?.name?.ifBlank { null } ?: tr("Playlist"),
                     listOfNotNull(
-                        if (p?.isXtream == true) "Xtream Codes" else "M3U", "${lib.channels.size} channels",
-                        "${repo.vod.movies} movies".takeIf { repo.vod.movies > 0 }, "${repo.vod.series} series".takeIf { repo.vod.series > 0 },
-                        "loading movies and series…".takeIf { repo.vodSync.running },
+                        if (p?.isXtream == true) "Xtream Codes" else "M3U", plural(lib.channels.size, "%d channel", "%d channels"),
+                        plural(repo.vod.movies, "%d movie", "%d movies").takeIf { repo.vod.movies > 0 }, (if (repo.vod.series == 1) trc("one", "%d series", 1) else tr("%d series", repo.vod.series)).takeIf { repo.vod.series > 0 },
+                        tr("loading movies and series…").takeIf { repo.vodSync.running },
                     ).joinToString(" · "),
-                    "info", "Active",
+                    "info", tr("Active"),
                 ),
-                SetRow("Update now", "Last update ${p?.updatedAt?.takeIf { it > 0 }?.let(::formatDateTime) ?: "never"}", "action") { updatePlaylist() },
-                SetRow("Update automatically", "Channels, movies and series, once a day in the background while Tuner is open", "toggle", on = autoUpdate) {
+                SetRow(tr("Update now"), tr("Last update %s", p?.updatedAt?.takeIf { it > 0 }?.let(::formatDateTime) ?: tr("never")), "action") { updatePlaylist() },
+                SetRow(tr("Update automatically"), tr("Channels, movies and series, once a day in the background while Tuner is open"), "toggle", on = autoUpdate) {
                     autoUpdate = !autoUpdate; repo.prefs.autoUpdate = autoUpdate
                 },
                 SetRow(
-                    "Second guide", "A public XMLTV guide of your choice, for the channels your provider has no programmes for",
-                    "value", repo.prefs.extraGuide.let { if (it.isBlank()) "Not set" else it.substringAfter("://").substringBefore('/') },
+                    tr("Second guide"), tr("A public XMLTV guide of your choice, for the channels your provider has no programmes for"),
+                    "value", repo.prefs.extraGuide.let { if (it.isBlank()) tr("Not set") else it.substringAfter("://").substringBefore('/') },
                 ) {
-                    prompt = Prompt("Playlist", "Second guide", repo.prefs.extraGuide, "The address of an XMLTV file (.xml or .xml.gz). Leave empty for none.") { setExtraGuide(it) }
+                    prompt = Prompt(tr("Playlist"), tr("Second guide"), repo.prefs.extraGuide, tr("The address of an XMLTV file (.xml or .xml.gz). Leave empty for none.")) { setExtraGuide(it) }
                 },
-                SetRow("Replace playlist", "Sign in to another provider. Your folders are kept.", "action") {
+                SetRow(tr("Replace playlist"), tr("Sign in to another provider. Your folders are kept."), "action") {
                     go(Screen.Setup); setup = SetupState(step = 1, type = if (p?.isXtream == false) 0 else 1)
                 },
             )
             "Folders" -> listOf(
-                SetRow("Show all folders", "${lib.categories.size} provider folders", "action") { scope.launch { repo.setAllHidden(false); afterFoldersChanged() } },
-                SetRow("Hide all folders", "Then switch on only the ones you watch", "action") { scope.launch { repo.setAllHidden(true); afterFoldersChanged() } },
+                SetRow(tr("Show all folders"), plural(lib.categories.size, "%d provider folder", "%d provider folders"), "action") { scope.launch { repo.setAllHidden(false); afterFoldersChanged() } },
+                SetRow(tr("Hide all folders"), tr("Then switch on only the ones you watch"), "action") { scope.launch { repo.setAllHidden(true); afterFoldersChanged() } },
             ) + lib.categories.map { c ->
                 val n = lib.byCategory[c.key]?.size ?: 0
-                SetRow(c.name, "$n channel${if (n == 1) "" else "s"} · ${if (c.hidden) "hidden from guide, channels and switcher" else "visible"}", "toggle", on = !c.hidden) {
+                SetRow(c.name, plural(n, "%d channel", "%d channels") + " · " + tr(if (c.hidden) "hidden from guide, channels and switcher" else "visible"), "toggle", on = !c.hidden) {
                     scope.launch { repo.setHidden(c.key, !c.hidden); afterFoldersChanged() }
                 }
             }
             "Playback" -> listOfNotNull(
-                SetRow("Sound language", "Chosen when a channel, movie or episode comes in several languages", "value", languageName(audioLanguage)) {
+                SetRow(tr("Sound language"), tr("Chosen when a channel, movie or episode comes in several languages"), "value", languageName(audioLanguage)) {
                     audioLanguage = LANGUAGES[(LANGUAGES.indexOf(audioLanguage) + 1) % LANGUAGES.size]
                     repo.prefs.audioLanguage = audioLanguage; applyTrackPreferences()
                 },
                 SetRow(
-                    "Subtitles",
+                    tr("Subtitles"),
                     listOf(
-                        "On by themselves only when the sound is in another language (original versions)",
-                        "Always on in ${languageName(audioLanguage)} when a video has them", "Never on by themselves; the player's button still works",
+                        tr("On by themselves only when the sound is in another language (original versions)"),
+                        tr("Always on in %s when a video has them", languageName(audioLanguage)), tr("Never on by themselves; the player's button still works"),
                     )[subtitleMode.coerceIn(0, 2)],
-                    "value", listOf("Auto", "Always", "Off")[subtitleMode.coerceIn(0, 2)],
+                    "value", listOf(tr("Auto"), trc("subtitles", "Always"), trc("subtitles", "Off"))[subtitleMode.coerceIn(0, 2)],
                 ) { subtitleMode = (subtitleMode + 1) % 3; repo.prefs.subtitleMode = subtitleMode; applyTrackPreferences() },
-                SetRow("Start on last channel", "Open the last watched channel at launch", "toggle", on = startOnLast) {
+                SetRow(tr("Start on last channel"), tr("Open the last watched channel at launch"), "toggle", on = startOnLast) {
                     startOnLast = !startOnLast; repo.prefs.startOnLastChannel = startOnLast
                 },
-                SetRow("Stream format", "MPEG-TS works with most providers. Try HLS if channels stutter or don't open.", "value", if (liveFormat == "ts") "MPEG-TS" else "HLS") {
+                SetRow(tr("Stream format"), tr("MPEG-TS works with most providers. Try HLS if channels stutter or don't open."), "value", if (liveFormat == "ts") "MPEG-TS" else "HLS") {
                     liveFormat = otherFormat; repo.prefs.liveFormat = liveFormat
                 }.takeIf { hasAltFormat },
+                screenRates().let { rates ->
+                    val offer = rates.joinToString(", ") { hz(it) }
+                    SetRow(
+                        tr("Match the screen to the video"),
+                        if (rates.size < 2) tr("This screen only runs at %s Hz: there is nothing to switch to", rates.firstOrNull()?.let(::hz) ?: "?")
+                        else tr("The screen takes the rhythm of what plays (50 Hz for French TV, 24 Hz for films). This screen offers %s Hz.", offer),
+                        "toggle", on = matchRate,
+                    ) { matchRate = !matchRate; repo.prefs.matchRate = matchRate }
+                },
+                SetRow(
+                    tr("Sound delay"), tr("For lips and voices out of step. It is set while watching: the last button of the player's bar. OK here puts it back to none."),
+                    "value", soundDelayLabel(),
+                ) { nudgeSound(0) },
             )
             "Football" -> listOf(
                 SetRow(
-                    "API-Football key", "Your own free key from api-football.com: fixtures, scores, line-ups and match stats",
-                    "value", if (football.hasKey) "Set" else "Not set",
+                    tr("API-Football key"), tr("Your own free key from api-football.com: fixtures, scores, line-ups and match stats"),
+                    "value", if (football.hasKey) trc("key", "Set") else trc("key", "Not set"),
                 ) {
-                    prompt = Prompt("Football", "API-Football key", repo.prefs.footballKey, "Paste or type the key from your API-Football dashboard") { setFootballKey(it) }
+                    prompt = Prompt(tr("Football"), tr("API-Football key"), repo.prefs.footballKey, tr("Paste or type the key from your API-Football dashboard")) { setFootballKey(it) }
                 },
                 SetRow(
-                    "football-data.org key", "A second free key with no daily limit: league tables, top scorers, and scores and results for five leagues and the Champions League",
-                    "value", if (football.hasTablesKey) "Set" else "Not set",
+                    tr("football-data.org key"), tr("A second free key with no daily limit: league tables, top scorers, and scores and results for five leagues and the Champions League"),
+                    "value", if (football.hasTablesKey) trc("key", "Set") else trc("key", "Not set"),
                 ) {
-                    prompt = Prompt("Football", "football-data.org key", repo.prefs.footballDataKey, "Paste or type the token from football-data.org's e-mail") { setFootballDataKey(it) }
+                    prompt = Prompt(tr("Football"), tr("football-data.org key"), repo.prefs.footballDataKey, tr("Paste or type the token from football-data.org's e-mail")) { setFootballDataKey(it) }
                 },
-                SetRow("Data delay", "Holds match data back so a goal isn't announced before your stream shows it", "value", if (footballDelay == 0) "None" else "$footballDelay s") {
+                SetRow(tr("Data delay"), tr("Holds match data back so a goal isn't announced before your stream shows it"), "value", if (footballDelay == 0) trc("delay", "None") else "$footballDelay s") {
                     footballDelay = FOOTBALL_DELAYS[(FOOTBALL_DELAYS.indexOf(footballDelay) + 1) % FOOTBALL_DELAYS.size]
                     repo.prefs.footballDelay = footballDelay
                 },
                 SetRow(
-                    "Goal alerts",
+                    tr("Goal alerts"),
                     listOf(
-                        "No alert when another followed match scores",
-                        "Other matches' goals are announced while you watch a followed match (one call every 10 minutes)",
-                        "Other matches' goals are announced whenever live TV is on (one call every 10 minutes while matches are played)",
+                        tr("No alert when another followed match scores"),
+                        tr("Other matches' goals are announced while you watch a followed match (one call every 10 minutes)"),
+                        tr("Other matches' goals are announced whenever live TV is on (one call every 10 minutes while matches are played)"),
                     )[goalAlerts.coerceIn(0, 2)],
-                    "value", listOf("Off", "During a match", "Always")[goalAlerts.coerceIn(0, 2)],
+                    "value", listOf(trc("alerts", "Off"), tr("During a match"), trc("alerts", "Always"))[goalAlerts.coerceIn(0, 2)],
                 ) { goalAlerts = (goalAlerts + 1) % 3; repo.prefs.goalAlerts = goalAlerts },
-                SetRow("Calls left today", football.error ?: football.callsToday().let { if (it.isEmpty()) "Of the free plan's 100 a day. Tuner keeps what it has read and only asks again while a match is played and you are looking." else "Tuner's calls today: $it" }, "info", football.remaining?.toString() ?: "—"),
+                SetRow(tr("Calls left today"), football.error ?: football.callsToday().let { if (it.isEmpty()) tr("Of the free plan's 100 a day. Tuner keeps what it has read and only asks again while a match is played and you are looking.") else tr("Tuner's calls today: %s", it) }, "info", football.remaining?.toString() ?: "—"),
                 SetRow(
-                    "Match reminders",
-                    if (remindOurs) "A prompt 5 minutes before your teams' matches, and before those you mark in Football"
-                    else "A prompt 5 minutes before the matches you mark in Football: ▶ on a match, then Remind me",
-                    "value", if (remindOurs) "My teams" else "Marked only",
+                    tr("Match reminders"),
+                    tr(if (remindOurs) "A prompt 5 minutes before your teams' matches, and before those you mark in Football" else "A prompt 5 minutes before the matches you mark in Football: ▶ on a match, then Remind me"),
+                    "value", tr(if (remindOurs) "My teams" else "Marked only"),
                 ) { remindOurs = !remindOurs; repo.prefs.remindOurs = remindOurs },
                 SetRow(
-                    "Favourite teams",
-                    if (football.favourites.isEmpty()) "None yet. In Football, press ▶ on a match, then ▲ to reach its two teams."
-                    else "Their matches come first in Football and on Home. OK on a team below stops following it.",
+                    tr("Favourite teams"),
+                    tr(if (football.favourites.isEmpty()) "None yet. In Football, press OK on a team in Tables; or ▶ on a match, then ▲ to reach its two teams." else "Their matches come first in Football and on Home. OK on a team below stops following it."),
                     "info", football.favourites.size.toString(),
                 ),
             ) + football.favourites.map { fav ->
-                SetRow(fav.name, "OK to stop following", "action") {
+                SetRow(fav.name, tr("OK to stop following"), "action") {
                     football.unfollow(fav)
-                    toast("No longer following ${fav.name}")
+                    toast(tr("No longer following %s", fav.name))
                     settings = settings.copy(i = settings.i.coerceAtMost(settingsRows(settings.cat).size - 1))
                 }
             }
             "Appearance" -> listOfNotNull(
+                Lang.choice.let { choice ->
+                    SetRow(tr("Language"), tr("The language of Tuner's own screens. Automatic follows the TV's language."), "value", when (choice) { "fr" -> "Français"; "en" -> "English"; else -> tr("Automatic") }) {
+                        val next = when (choice) { "" -> "fr"; "fr" -> "en"; else -> "" }
+                        Lang.choice = next; repo.prefs.language = next
+                    }
+                },
                 SetRow(
-                    "Background",
+                    tr("Background"),
                     listOf(
-                        "Two soft glows in opposite corners", "Four neighbouring colours, one in each corner", "One colour sliding into the dark, corner to corner",
-                        "Dark above, light rising from the bottom", "One flat dark colour", "Plain black: the lightest, and the kindest to an OLED screen",
-                    )[backdrop] + ". Shown wherever no picture plays.",
-                    "value", BACKDROPS[backdrop],
+                        tr("Two soft glows in opposite corners"), tr("Four neighbouring colours, one in each corner"), tr("One colour sliding into the dark, corner to corner"),
+                        tr("Dark above, light rising from the bottom"), tr("One flat dark colour"), tr("Plain black: the lightest, and the kindest to an OLED screen"),
+                    )[backdrop] + ". " + tr("Shown wherever no picture plays."),
+                    "value", tr(BACKDROPS[backdrop]),
                 ) { backdrop = (backdrop + 1) % BACKDROPS.size; repo.prefs.backdrop = backdrop },
-                SetRow("Background colour", "Automatic takes the colours of what is in focus (a match's two clubs, a poster), or pick one for every screen", "value", BACKDROP_HUES[backdropHue].first) {
+                SetRow(tr("Background colour"), tr("Automatic takes the colours of what is in focus (a match's two clubs, a poster), or pick one for every screen"), "value", tr(BACKDROP_HUES[backdropHue].first)) {
                     backdropHue = (backdropHue + 1) % BACKDROP_HUES.size; repo.prefs.backdropHue = backdropHue
                 }.takeIf { BACKDROPS[backdrop] != "Black" },
-                SetRow("Panel style", "Glass shows a blurred view of what is behind the panels. Solid is the lightest.", "value", if (glass) "Glass" else "Solid") {
+                SetRow(tr("Panel style"), tr("Glass shows a blurred view of what is behind the panels. Solid is the lightest."), "value", tr(if (glass) "Glass" else "Solid")) {
                     glass = !glass; repo.prefs.glass = glass
                 },
-                SetRow("Glass blur", "How much the picture behind a panel is blurred", "value", listOf("Light", "Medium", "Strong")[glassBlur.coerceIn(0, 2)]) {
+                SetRow(tr("Glass blur"), tr("How much the picture behind a panel is blurred"), "value", listOf(tr("Light"), tr("Medium"), tr("Strong"))[glassBlur.coerceIn(0, 2)]) {
                     glassBlur = (glassBlur + 1) % 3; repo.prefs.glassBlur = glassBlur
                 }.takeIf { glass },
-                SetRow("Motion", "The background drifts slowly and LIVE badges breathe. Off is the lightest for the TV.", "toggle", on = motion) { motion = !motion; repo.prefs.motion = motion },
-                SetRow("Show clock", "Top-right corner", "toggle", on = showClock) { showClock = !showClock; repo.prefs.showClock = showClock },
+                SetRow(tr("Motion"), tr("The background drifts slowly and LIVE badges breathe. Off is the lightest for the TV."), "toggle", on = motion) { motion = !motion; repo.prefs.motion = motion },
+                SetRow(tr("Show clock"), tr("Top-right corner"), "toggle", on = showClock) { showClock = !showClock; repo.prefs.showClock = showClock },
             )
             else -> listOf(
-                SetRow("Version", "Tuner for Android TV", "info", BuildConfig.VERSION_NAME),
+                SetRow(tr("Version"), tr("Tuner for Android TV"), "info", BuildConfig.VERSION_NAME),
                 updateRow(),
-                SetRow("Device", "", "info", android.os.Build.MODEL),
+                SetRow(tr("Device"), "", "info", android.os.Build.MODEL),
             )
         }
     }
@@ -1689,23 +1866,23 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     /** The line of Settings › About that says where the app stands with its updates, and acts on it. */
     private fun updateRow(): SetRow = when (val s = updater.state) {
         UpdateState.UpToDate -> SetRow(
-            "Check for updates",
-            if (updater.checkedAt == 0L) "New versions come from the project's GitHub releases" else "This is the latest version · checked at ${formatTime(updater.checkedAt)}",
+            tr("Check for updates"),
+            if (updater.checkedAt == 0L) tr("New versions come from the project's GitHub releases") else tr("This is the latest version · checked at %s", formatTime(updater.checkedAt)),
             "action",
         ) {
-            toast("Looking for a new version…")
+            toast(tr("Looking for a new version…"))
             scope.launch {
                 when (updater.check()) {
                     true -> Unit // the line itself now offers it
-                    false -> toast("Tuner is up to date")
-                    null -> toast("GitHub didn't answer. Try again in a moment.")
+                    false -> toast(tr("Tuner is up to date"))
+                    null -> toast(tr("GitHub didn't answer. Try again in a moment."))
                 }
             }
         }
-        is UpdateState.Available -> SetRow("Install version ${s.release.version}", "Downloads it, then Android asks you to confirm", "action") { installUpdate(s.release) }
-        is UpdateState.Downloading -> SetRow("Downloading version ${s.release.version}", "The installer opens when it is done", "info", "${s.percent} %")
-        is UpdateState.NeedsPermission -> SetRow("Allow Tuner to install updates", "Android asks this once: switch Tuner on in the screen that opens, then come back", "action") { installUpdate(s.release) }
-        is UpdateState.Failed -> SetRow("Try the update again", "Version ${s.release.version} didn't download: ${s.message}", "action") { installUpdate(s.release) }
+        is UpdateState.Available -> SetRow(tr("Install version %s", s.release.version), tr("Downloads it, then Android asks you to confirm"), "action") { installUpdate(s.release) }
+        is UpdateState.Downloading -> SetRow(tr("Downloading version %s", s.release.version), tr("The installer opens when it is done"), "info", "${s.percent} %")
+        is UpdateState.NeedsPermission -> SetRow(tr("Allow Tuner to install updates"), tr("Android asks this once: switch Tuner on in the screen that opens, then come back"), "action") { installUpdate(s.release) }
+        is UpdateState.Failed -> SetRow(tr("Try the update again"), tr("Version %s didn't download: %s", s.release.version, s.message), "action") { installUpdate(s.release) }
     }
 
     private fun installUpdate(release: AppRelease) {
@@ -1718,7 +1895,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         scope.launch {
             val before = updater.state
             if (updater.check() == true && before is UpdateState.UpToDate) {
-                (updater.state as? UpdateState.Available)?.let { toast("Tuner ${it.release.version} is out  ·  Settings › About to install it", 5000) }
+                (updater.state as? UpdateState.Available)?.let { toast(tr("Tuner %s is out  ·  Settings › About to install it", it.release.version), 5000) }
             }
         }
     }
@@ -1733,10 +1910,10 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     private fun updatePlaylist() {
         val p = repo.playlist ?: return
         if (repo.sync.running) return
-        toast("Updating playlist…")
+        toast(tr("Updating playlist…"))
         scope.launch {
-            if (repo.sync(p)) { epg.reset(); afterFoldersChanged(); toast("Playlist updated · ${repo.library.channels.size} channels"); syncVod() }
-            else toast(repo.sync.error ?: "Update failed")
+            if (repo.sync(p)) { epg.reset(); afterFoldersChanged(); toast(tr("Playlist updated") + " · " + plural(repo.library.channels.size, "%d channel", "%d channels")); syncVod() }
+            else toast(repo.sync.error ?: tr("Update failed"))
         }
     }
 
@@ -1837,7 +2014,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                         player.stop()
                         lastCh = channel(lastCh)?.key
                         enterApp(autoPlay = false)
-                        toast("Playlist added")
+                        toast(tr("Playlist added"))
                         // First thing to do with a new playlist is to pick something to watch.
                         hist = listOf(Screen.Home)
                         show(Screen.Channels)
@@ -1854,13 +2031,13 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         val u = setup
         val v = u.values.map { it.trim() }
         val playlist = if (u.type == 1) {
-            val server = normalizeServer(v[1]) ?: return fail("Enter the server address, like http://host:8080")
-            if (v[2].isEmpty() || v[3].isEmpty()) return fail("Enter the username and password from your provider")
-            Playlist(Playlist.XTREAM, v[0].ifEmpty { "My provider" }, server = server, user = v[2], pass = v[3])
+            val server = normalizeServer(v[1]) ?: return fail(tr("Enter the server address, like http://host:8080"))
+            if (v[2].isEmpty() || v[3].isEmpty()) return fail(tr("Enter the username and password from your provider"))
+            Playlist(Playlist.XTREAM, v[0].ifEmpty { tr("My provider") }, server = server, user = v[2], pass = v[3])
         } else {
-            if (!v[1].startsWith("http://", true) && !v[1].startsWith("https://", true)) return fail("Enter the playlist address, starting with http:// or https://")
-            if (v[2].isNotEmpty() && !v[2].startsWith("http", true)) return fail("The guide address must start with http:// or https://")
-            Playlist(Playlist.M3U, v[0].ifEmpty { "My playlist" }, url = v[1], epgUrl = v[2])
+            if (!v[1].startsWith("http://", true) && !v[1].startsWith("https://", true)) return fail(tr("Enter the playlist address, starting with http:// or https://"))
+            if (v[2].isNotEmpty() && !v[2].startsWith("http", true)) return fail(tr("The guide address must start with http:// or https://"))
+            Playlist(Playlist.M3U, v[0].ifEmpty { tr("My playlist") }, url = v[1], epgUrl = v[2])
         }
         setup = u.copy(step = 3, error = null)
         runSync(playlist)

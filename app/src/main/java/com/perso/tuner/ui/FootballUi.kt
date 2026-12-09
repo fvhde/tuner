@@ -51,6 +51,11 @@ import com.perso.tuner.data.MatchEvent
 import com.perso.tuner.data.TABLE_COMPETITIONS
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.perso.tuner.data.Team
+import com.perso.tuner.data.roundName
+import com.perso.tuner.text.Lang
+import com.perso.tuner.text.plural
+import com.perso.tuner.text.tr
+import com.perso.tuner.text.trc
 
 private const val HUB_ROWS = 8
 private const val SIDE_ROWS = 5
@@ -64,6 +69,9 @@ internal fun Crest(team: Team, size: Int) {
         if (!team.logo.isNullOrBlank()) AsyncImage(team.logo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
     }
 }
+
+/** "Ligue des champions · Journée 6": the competition and the round of a match, in the language of the interface. */
+private fun leagueAndRound(f: Fixture): String = listOfNotNull(tr(f.league), f.round?.let(::roundName)).joinToString(" · ")
 
 /** "2 – 1" once the match has started, the kick-off time before. */
 private fun scoreOrTime(f: Fixture): String =
@@ -83,13 +91,12 @@ fun FootballScreen(app: AppState) {
         Box(Modifier.fillMaxSize().padding(top = 60.dp), contentAlignment = Alignment.Center) {
             Column(Modifier.width(720.dp).panel(28).padding(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Ic(Icons.Football, 40)
-                Tx("Football needs a data key", 26, 800)
+                Tx(tr("Football needs a data key"), 26, 800)
                 Tx(
-                    "Fixtures, scores, line-ups and match statistics come from API-Football. Its free plan (100 requests a day) is enough for one viewer. " +
-                        "Create an account on api-football.com, copy the key from your dashboard, and enter it in Settings › Football.",
+                    tr("Fixtures, scores, line-ups and match statistics come from API-Football. Its free plan (100 requests a day) is enough for one viewer. Create an account on api-football.com, copy the key from your dashboard, and enter it in Settings › Football."),
                     17, color = text(.88f), maxLines = 6, lineHeight = 1.5f,
                 )
-                Tx("Tuner then finds, in your own guide, which of your channels shows each match.", 16, color = text(.8f), maxLines = 2)
+                Tx(tr("Tuner then finds, in your own guide, which of your channels shows each match."), 16, color = text(.8f), maxLines = 2)
             }
         }
         return
@@ -99,14 +106,15 @@ fun FootballScreen(app: AppState) {
     Row(Modifier.fillMaxSize().padding(start = 20.dp, top = 92.dp, end = 20.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight().panel().padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tx("Football", 22, 800, modifier = Modifier.padding(end = 10.dp))
+                Tx(tr("Football"), 22, 800, modifier = Modifier.padding(end = 10.dp))
                 HUB_TABS.forEachIndexed { i, name ->
                     val on = st.z == "tabs" && st.tab == i
                     Box(Modifier.tap { app.tapHubTab(i) }.glow(on, 999).accentPill(st.tab == i, 999).round(999, fill(on, if (st.tab == i) white(.10f) else Color.Transparent)).padding(horizontal = 14.dp, vertical = 7.dp)) {
-                        Tx(name, 16, 700, onFill(on, if (st.tab == i) T.Text else text(.85f)))
+                        Tx(tr(name), 16, 700, onFill(on, if (st.tab == i) T.Text else text(.85f)))
                     }
                 }
-                val note = if (st.tab == 0) fb.error ?: fb.guideNote.ifEmpty { if (fb.loading && lines.isEmpty()) "Loading fixtures…" else "" } else fb.tablesError.orEmpty()
+                val note = if (st.tab == 0) fb.error ?: fb.guideNote.ifEmpty { if (fb.loading && lines.isEmpty()) tr("Loading fixtures…") else "" }
+                else fb.tablesError ?: app.tableRow()?.let { tr(if (fb.follows(it)) "OK  Stop following %s" else "OK  Follow %s", it.team.name) }.orEmpty()
                 Tx(note, 15, color = T.Warn.takeIf { (st.tab == 0 && fb.error != null) || (st.tab != 0 && fb.tablesError != null) } ?: text(.8f), modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
             }
             if (st.tab != 0) {
@@ -133,7 +141,7 @@ fun FootballScreen(app: AppState) {
                 }
             }
             if (lines.isEmpty() && !fb.loading) {
-                Tx(if (fb.error != null) "Fixtures couldn't be loaded." else "No match today or tomorrow in the competitions you follow.", 17, color = text(.85f), modifier = Modifier.padding(12.dp))
+                Tx(tr(if (fb.error != null) "Fixtures couldn't be loaded." else "No match today or tomorrow in the competitions you follow."), 17, color = text(.85f), modifier = Modifier.padding(12.dp))
             }
         }
         if (st.tab == 0) Column(Modifier.width(400.dp).fillMaxHeight().panel().padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -142,7 +150,7 @@ fun FootballScreen(app: AppState) {
             val channels = focused?.let { fb.channels[it.id] }.orEmpty()
             val remind = focused != null && app.canRemind(focused)
             if (focused != null) {
-                Tx(listOfNotNull(focused.league, focused.round).joinToString(" · "), 15, 800, text(.85f), spacing = .03f)
+                Tx(leagueAndRound(focused), 15, 800, text(.85f), spacing = .03f)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     // A finger goes straight to a club, a channel or a line of the menu, and presses it.
                     fun pick(side: Int, team: Int = 0): () -> Unit = { app.touch(false, press = true) { app.foot = st.copy(z = "side", side = side, team = team) } }
@@ -155,15 +163,15 @@ fun FootballScreen(app: AppState) {
                 }
                 Divider()
                 val announced = fb.announced[focused.id].orEmpty()
-                if (announced.isNotEmpty()) Tx("Announced on ${announced.joinToString(", ")}", 16, 700, maxLines = 2, lineHeight = 1.3f)
+                if (announced.isNotEmpty()) Tx(tr("Announced on %s", announced.joinToString(", ")), 16, 700, maxLines = 2, lineHeight = 1.3f)
                 // The reminder's line takes the place of one channel.
                 val rows = if (remind) SIDE_ROWS - 1 else SIDE_ROWS
                 val at = if (inMenu) st.side.coerceIn(0, channels.size) else 0
-                val count = if (channels.size > rows) "  ·  ${minOf(at, channels.size - 1) + 1} OF ${channels.size}" else ""
-                Tx(if (channels.isEmpty()) "NOT FOUND AMONG YOUR CHANNELS" else "ON YOUR CHANNELS$count", 14, 800, text(.75f), spacing = .06f)
+                val count = if (channels.size > rows) "  ·  " + tr("%d OF %d", minOf(at, channels.size - 1) + 1, channels.size) else ""
+                Tx(if (channels.isEmpty()) tr("NOT FOUND AMONG YOUR CHANNELS") else tr("ON YOUR CHANNELS") + count, 14, 800, text(.75f), spacing = .06f)
                 if (channels.isEmpty()) {
                     Tx(
-                        fb.guideNote.ifEmpty { "No channel of yours carries that name, and none lists this match in its guide around kick-off." },
+                        fb.guideNote.ifEmpty { tr("No channel of yours carries that name, and none lists this match in its guide around kick-off.") },
                         16, color = text(.85f), maxLines = 4, lineHeight = 1.45f,
                     )
                 } else {
@@ -180,7 +188,7 @@ fun FootballScreen(app: AppState) {
                                 ) {
                                     Logo(c.logo, c.name, 32, 8, focused = on, textSize = 11)
                                     Tx(c.name, 16, if (i == 0) 800 else 600, modifier = Modifier.weight(1f))
-                                    if (i == 0 && !inMenu) KeyTag("OK")
+                                    if (i == 0 && !inMenu) KeyTag(tr("OK"))
                                 }
                             }
                         }
@@ -190,18 +198,18 @@ fun FootballScreen(app: AppState) {
             Spacer(Modifier.weight(1f))
             if (focused != null) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 fun line(side: Int): () -> Unit = { app.touch(false, press = true) { app.foot = st.copy(z = "side", side = side) } }
-                SideAction(Icons.Stats, "Line-ups, events and stats", inMenu && st.side == channels.size, line(channels.size)) { Ic(Icons.ChevronRight, 20) }
+                SideAction(Icons.Stats, tr("Line-ups, events and stats"), inMenu && st.side == channels.size, line(channels.size)) { Ic(Icons.ChevronRight, 20) }
                 if (remind) {
                     val set = app.reminderOn(focused)
-                    SideAction(if (set) Icons.BellOn else Icons.Bell, "Remind me at kick-off", inMenu && st.side == channels.size + 1, line(channels.size + 1)) { Tx(if (set) "On" else "Off", 16, 800) }
+                    SideAction(if (set) Icons.BellOn else Icons.Bell, tr("Remind me at kick-off"), inMenu && st.side == channels.size + 1, line(channels.size + 1)) { Tx(tr(if (set) "On" else "Off"), 16, 800) }
                 }
             }
             val hint = when {
                 focused == null -> ""
-                !inMenu -> if (channels.isEmpty()) "OK  Details      ▶  Reminder, teams" else "OK  Watch      ▶  Channels, reminder, teams"
-                st.side < 0 -> (if (st.team > 0) focused.away else focused.home).let { "OK  ${if (fb.isFavourite(it)) "Stop following" else "Follow"} ${it.name}" }
-                st.side == 0 -> "OK  Choose      ▲  Teams, then reminder      ◀  Matches"
-                else -> "OK  Choose      ▶  Details      ◀  Matches"
+                !inMenu -> tr(if (channels.isEmpty()) "OK  Details      ▶  Reminder, teams" else "OK  Watch      ▶  Channels, reminder, teams")
+                st.side < 0 -> (if (st.team > 0) focused.away else focused.home).let { tr(if (fb.isFavourite(it)) "OK  Stop following %s" else "OK  Follow %s", it.name) }
+                st.side == 0 -> tr("OK  Choose      ▲  Teams, then reminder      ◀  Matches")
+                else -> tr("OK  Choose      ▶  Details      ◀  Matches")
             }
             Tx(hint, 15, color = text(.8f))
         }
@@ -214,8 +222,7 @@ private fun TablesTab(app: AppState, st: FootballState) {
     val fb = app.football
     if (!fb.hasTablesKey) {
         Tx(
-            "Tables and top scorers come from football-data.org, with a second free key (five leagues and the Champions League). " +
-                "Enter it in Settings › Football › football-data.org key.",
+            tr("Tables and top scorers come from football-data.org, with a second free key (five leagues and the Champions League). Enter it in Settings › Football › football-data.org key."),
             17, color = text(.88f), maxLines = 4, lineHeight = 1.5f, modifier = Modifier.padding(12.dp),
         )
         return
@@ -226,7 +233,7 @@ private fun TablesTab(app: AppState, st: FootballState) {
     Row(Modifier.padding(start = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         TABLE_COMPETITIONS.forEachIndexed { i, (_, name) ->
             val on = st.z == "comp" && comp == i
-            Box(Modifier.tap { app.tapHubCompetition(i) }.glow(on, 999).accentPill(comp == i, 999).round(999, fill(on, if (comp == i) white(.10f) else white(.06f))).padding(horizontal = 14.dp, vertical = 8.dp)) { Tx(name, 16, 700, onFill(on)) }
+            Box(Modifier.tap { app.tapHubCompetition(i) }.glow(on, 999).accentPill(comp == i, 999).round(999, fill(on, if (comp == i) white(.10f) else white(.06f))).padding(horizontal = 14.dp, vertical = 8.dp)) { Tx(tr(name), 16, 700, onFill(on)) }
         }
     }
     @Composable
@@ -235,11 +242,12 @@ private fun TablesTab(app: AppState, st: FootballState) {
     if (st.tab == 1) {
         val rows = fb.tables[code]
         Row(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cell("#", 40, head = true); Spacer(Modifier.width(38.dp)); Tx("TEAM", 14, 800, text(.75f), Modifier.weight(1f), spacing = .04f)
-            Cell("P", 56, head = true); Cell("W", 56, head = true); Cell("D", 56, head = true); Cell("L", 56, head = true)
-            Cell("GOALS", 90, head = true); Cell("+/-", 64, head = true); Cell("PTS", 70, head = true)
+            Cell("#", 40, head = true); Spacer(Modifier.width(38.dp)); Tx(tr("TEAM"), 14, 800, text(.75f), Modifier.weight(1f), spacing = .04f)
+            // Played, won, drawn, lost: one letter each, and not the same letters in French ("P" is a match lost there).
+            Cell(trc("table", "P"), 56, head = true); Cell(trc("table", "W"), 56, head = true); Cell(trc("table", "D"), 56, head = true); Cell(trc("table", "L"), 56, head = true)
+            Cell(tr("GOALS"), 90, head = true); Cell("+/-", 64, head = true); Cell(tr("PTS"), 70, head = true)
         }
-        if (rows == null) Tx(fb.tablesError ?: "Loading the table…", 17, color = text(.85f), modifier = Modifier.padding(14.dp))
+        if (rows == null) Tx(fb.tablesError ?: tr("Loading the table…"), 17, color = text(.85f), modifier = Modifier.padding(14.dp))
         else key(code) {
             SlidingList(rows.size, st.row, 9, 42, gap = 4, lead = 4, cursor = st.z == "table", onTap = { app.foot = st.copy(z = "table", row = it) }, onDrag = { app.foot = st.copy(z = "table", row = it) }) { i, focused ->
                 val r = rows[i]
@@ -247,7 +255,10 @@ private fun TablesTab(app: AppState, st: FootballState) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Cell(r.position.toString(), 40, bold = true)
                         Box(Modifier.width(38.dp)) { Crest(r.team, 26) }
-                        Tx(r.team.name, 17, 700, modifier = Modifier.weight(1f))
+                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Tx(r.team.name, 17, 700, modifier = Modifier.weight(1f, fill = false))
+                            if (fb.follows(r)) Ic(Icons.Star, 15, GOLD)
+                        }
                         Cell(r.played.toString(), 56); Cell(r.won.toString(), 56); Cell(r.draw.toString(), 56); Cell(r.lost.toString(), 56)
                         Cell("${r.goalsFor}:${r.goalsAgainst}", 90)
                         Cell((r.goalsFor - r.goalsAgainst).let { if (it > 0) "+$it" else it.toString() }, 64)
@@ -259,11 +270,11 @@ private fun TablesTab(app: AppState, st: FootballState) {
     } else {
         val rows = fb.scorers[code]
         Row(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cell("#", 40, head = true); Tx("PLAYER", 14, 800, text(.75f), Modifier.weight(1f).padding(start = 8.dp), spacing = .04f)
-            Tx("CLUB", 14, 800, text(.75f), Modifier.width(300.dp), spacing = .04f)
-            Cell("GOALS", 80, head = true); Cell("ASSISTS", 90, head = true); Cell("PENS", 70, head = true); Cell("PLAYED", 90, head = true)
+            Cell("#", 40, head = true); Tx(tr("PLAYER"), 14, 800, text(.75f), Modifier.weight(1f).padding(start = 8.dp), spacing = .04f)
+            Tx(tr("CLUB"), 14, 800, text(.75f), Modifier.width(300.dp), spacing = .04f)
+            Cell(tr("GOALS"), 80, head = true); Cell(tr("ASSISTS"), 90, head = true); Cell(tr("PENS"), 70, head = true); Cell(tr("PLAYED"), 90, head = true)
         }
-        if (rows == null) Tx(fb.tablesError ?: "Loading the scorers…", 17, color = text(.85f), modifier = Modifier.padding(14.dp))
+        if (rows == null) Tx(fb.tablesError ?: tr("Loading the scorers…"), 17, color = text(.85f), modifier = Modifier.padding(14.dp))
         else key(code) {
             SlidingList(rows.size, st.row, 9, 42, gap = 4, lead = 4, cursor = st.z == "table", onTap = { app.foot = st.copy(z = "table", row = it) }, onDrag = { app.foot = st.copy(z = "table", row = it) }) { i, focused ->
                 val r = rows[i]
@@ -330,17 +341,17 @@ fun MatchPromptCard(app: AppState, p: MatchPrompt) {
         ) {
             Ic(Icons.BellOn, 30)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Tx("${if (p.at >= f.kickoff) "Started at" else "Kick-off at"} ${formatTime(f.kickoff)} · ${f.league}".uppercase(), 13, 800, text(.8f), spacing = .06f)
+                Tx((tr(if (p.at >= f.kickoff) "Started at %s" else "Kick-off at %s", formatTime(f.kickoff)) + " · " + tr(f.league)).uppercase(), 13, 800, text(.8f), spacing = .06f)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Crest(f.home, 26)
                     Tx("${f.home.name} – ${f.away.name}", 20, 800, modifier = Modifier.weight(1f, fill = false))
                     Crest(f.away, 26)
                 }
-                Tx(p.channel?.let { "On ${it.name}" } ?: "Not found among your channels", 15, color = text(.85f))
+                Tx(p.channel?.let { tr("On %s", it.name) } ?: tr("Not found among your channels"), 15, color = text(.85f))
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { KeyTag("OK"); Tx(if (p.channel != null) "Watch" else "Open", 15, 700) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { KeyTag("Back"); Tx("Dismiss", 15, 700) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { KeyTag(tr("OK")); Tx(tr(if (p.channel != null) "Watch" else "Open"), 15, 700) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { KeyTag(tr("Back")); Tx(tr("Dismiss"), 15, 700) }
             }
         }
     }
@@ -360,7 +371,7 @@ private fun MatchRow(f: Fixture, clock: String, focused: Boolean, onTv: Boolean,
             Crest(f.away, 30)
             if (starAway) Ic(Icons.Star, 14, GOLD)
             Tx(f.away.name, 17, 700, modifier = Modifier.weight(1f))
-            Tx(f.league, 15, color = LocalSub.current, modifier = Modifier.width(130.dp), align = TextAlign.End)
+            Tx(tr(f.league), 15, color = LocalSub.current, modifier = Modifier.width(166.dp), align = TextAlign.End)
             Box(Modifier.width(20.dp)) { if (bell) Ic(Icons.BellOn, 18, LocalSub.current) }
             Box(Modifier.width(22.dp)) { if (onTv) Ic(Icons.Tv, 20, LocalSub.current) }
         }
@@ -369,6 +380,7 @@ private fun MatchRow(f: Fixture, clock: String, focused: Boolean, onTv: Boolean,
 
 // ------------------------------------------------------------------ the match in the playback bar
 
+// A figure is found by its label, as the data layer names it; the short name over it is translated where it is drawn.
 private val STRIP_STATS = listOf("Possession" to "POSSESSION", "Shots" to "SHOTS", "Shots on target" to "ON TARGET", "Expected goals (xG)" to "XG", "Corners" to "CORNERS")
 
 /** One line of the playback bar while a followed match is on: score, clock and the figures people look for first. */
@@ -395,14 +407,14 @@ fun MatchStrip(app: AppState, listed: Fixture) {
         STRIP_STATS.forEach { (label, short) ->
             stats.firstOrNull { it.label == label }?.let { s ->
                 Column(Modifier.padding(start = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Tx(short, 12, 800, text(.7f), spacing = .06f)
+                    Tx(tr(short), 12, 800, text(.7f), spacing = .06f)
                     Tx("${s.home} – ${s.away}", 16, 800)
                 }
             }
         }
         if (stats.isEmpty()) Tx(
-            if (app.football.exhausted) "Score only until ${app.football.resetTime()}"
-            else if (f.started || app.football.inPlay(f, app.now)) "Figures on their way · Match for everything" else "Line-ups and form under Match",
+            if (app.football.exhausted) tr("Score only until %s", app.football.resetTime())
+            else tr(if (f.started || app.football.inPlay(f, app.now)) "Figures on their way · Match for everything" else "Line-ups and form under Match"),
             15, color = text(.75f),
         )
     }
@@ -410,31 +422,38 @@ fun MatchStrip(app: AppState, listed: Fixture) {
 
 // ------------------------------------------------------------------ the match panel
 
-/** "1 shot", "3 shots"; nothing for zero. */
-private fun count(n: Int, one: String, many: String): String? = if (n <= 0) null else "$n ${if (n == 1) one else many}"
-
 private data class LineupRow(val home: String, val away: String, val head: Boolean = false)
 
 private fun lineupRows(home: Lineup?, away: Lineup?): List<LineupRow> {
     fun names(l: Lineup?, bench: Boolean) = (if (bench) l?.bench else l?.starters).orEmpty().map { "${it.number ?: ""}  ${it.name}".trim() }
     fun pair(a: List<String>, b: List<String>) = (0 until maxOf(a.size, b.size)).map { LineupRow(a.getOrElse(it) { "" }, b.getOrElse(it) { "" }) }
     return listOf(LineupRow(home?.formation ?: "—", away?.formation ?: "—", head = true)) + pair(names(home, false), names(away, false)) +
-        listOf(LineupRow("BENCH", "BENCH", head = true)) + pair(names(home, true), names(away, true)) +
-        listOf(LineupRow("COACH", "COACH", head = true), LineupRow(home?.coach ?: "—", away?.coach ?: "—"))
+        listOf(LineupRow(tr("BENCH"), tr("BENCH"), head = true)) + pair(names(home, true), names(away, true)) +
+        listOf(LineupRow(tr("COACH"), tr("COACH"), head = true), LineupRow(home?.coach ?: "—", away?.coach ?: "—"))
 }
+
+/** What the data service says of a card or of a video review, word for word; the screens look these up in the dictionary. */
+private val EVENT_DETAILS = listOf(
+    "Yellow Card", "Red Card", "Second Yellow card", "Goal cancelled", "Goal confirmed", "Goal Disallowed - offside", "Goal Disallowed - handball",
+    "Goal Disallowed - Foul", "Penalty confirmed", "Penalty cancelled", "Penalty awarded", "Card upgrade", "Card reviewed", "Red card cancelled",
+)
+
+/** An event's [detail] in the language of the interface when it is one of the service's usual ones, as it came otherwise. */
+private fun detailText(detail: String): String =
+    if (Lang.french) EVENT_DETAILS.firstOrNull { it.equals(detail.trim(), true) }?.let { tr(it) } ?: detail else detail
 
 private fun eventText(e: MatchEvent): String = when {
     e.type.equals("Goal", true) -> listOfNotNull(
         e.player, when {
-            e.detail.contains("Own", true) -> "(own goal)"
-            e.detail.contains("Missed", true) -> "— penalty missed"
-            e.detail.contains("Penalty", true) -> "(pen.)"
+            e.detail.contains("Own", true) -> tr("(own goal)")
+            e.detail.contains("Missed", true) -> tr("— penalty missed")
+            e.detail.contains("Penalty", true) -> tr("(pen.)")
             else -> null
-        }, e.other?.let { "· assist $it" },
+        }, e.other?.let { tr("· assist %s", it) },
     ).joinToString(" ")
-    e.type.equals("subst", true) -> "${e.other ?: "?"} for ${e.player ?: "?"}" // the API names who goes off first, then who comes on
-    e.type.equals("Var", true) -> "VAR · ${e.detail}"
-    else -> e.player ?: e.detail
+    e.type.equals("subst", true) -> trc("substitution", "%s for %s", e.other ?: "?", e.player ?: "?") // the API names who goes off first, then who comes on
+    e.type.equals("Var", true) -> "VAR · ${detailText(e.detail)}"
+    else -> e.player ?: detailText(e.detail)
 }
 
 @Composable
@@ -453,18 +472,21 @@ fun MatchPanel(app: AppState, st: MatchPanelState) {
     val f = if (ahead) listed else detail?.fixture ?: listed
     val safe = detail != null || f == null || !f.live || !overVideo || fb.exhausted
     // Statistics, events and line-ups only come from API-Football. When its day's calls are gone, say so once, calmly.
-    val scoreOnly = "Only the score is known for now: today's free calls to API-Football are used up" +
-        (if (fb.hasTablesKey) ", and the score comes from football-data.org" else "") + ". Line-ups, events and statistics are back at ${fb.resetTime()}."
+    val scoreOnly = tr(
+        if (fb.hasTablesKey) "Only the score is known for now: today's free calls to API-Football are used up, and the score comes from football-data.org. Line-ups, events and statistics are back at %s."
+        else "Only the score is known for now: today's free calls to API-Football are used up. Line-ups, events and statistics are back at %s.",
+        fb.resetTime(),
+    )
     val several = fb.fixtures.size > 1
     // Touch: a tap beside the panel closes it, as Back does.
     Box(Modifier.fillMaxSize().tap { app.key(Key.Back) }.background(if (overVideo) Color.Transparent else Color(0xFF06080C).copy(alpha = .6f)).padding(16.dp), contentAlignment = Alignment.TopEnd) {
         Column(Modifier.width(540.dp).fillMaxHeight().tap { }.then(if (overVideo) Modifier.panel(26) else Modifier.solidPanel(26)).padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (f == null) {
-                Tx(fb.error ?: "Loading the match…", 17, color = text(.85f), maxLines = 3)
+                Tx(fb.error ?: tr("Loading the match…"), 17, color = text(.85f), maxLines = 3)
                 return@Column
             }
             val sides = clubColours(f)
-            Tx(listOfNotNull(f.league, f.round).joinToString(" · "), 15, 800, text(.85f), spacing = .03f)
+            Tx(leagueAndRound(f), 15, 800, text(.85f), spacing = .03f)
             // The match itself takes the focus with ▲ from the top: ◀ ▶ then go through the other matches.
             Tint(st.head) {
                 Row(
@@ -488,7 +510,7 @@ fun MatchPanel(app: AppState, st: MatchPanelState) {
                 MATCH_TABS.forEachIndexed { i, name ->
                     val on = st.tab == i
                     // While the match has the focus the current tab is only marked, not lit.
-                    Box(Modifier.tap { app.tapMatchTab(i) }.glow(on && !st.head, 999).accentPill(on, 999).round(999, fill(on && !st.head, if (on) white(.10f) else white(.08f))).padding(horizontal = 14.dp, vertical = 9.dp)) { Tx(name, 16, 700, onFill(on && !st.head)) }
+                    Box(Modifier.tap { app.tapMatchTab(i) }.glow(on && !st.head, 999).accentPill(on, 999).round(999, fill(on && !st.head, if (on) white(.10f) else white(.08f))).padding(horizontal = 14.dp, vertical = 9.dp)) { Tx(tr(name), 16, 700, onFill(on && !st.head)) }
                 }
             }
             // The Form tab is fetched the first time it is looked at (one call per match, then kept), and not
@@ -498,25 +520,25 @@ fun MatchPanel(app: AppState, st: MatchPanelState) {
                 when {
                     MATCH_TABS[st.tab] == "Form" -> if (fb.exhausted && fb.preview(st.id) == null) Tx(scoreOnly, 17, color = text(.85f), maxLines = 5, lineHeight = 1.5f) else FormTab(app, st, f)
                     detail == null && (fb.exhausted || f.id < 0) -> Tx(
-                        if (fb.exhausted) scoreOnly else "Only the score is known for this match so far. Its line-ups, events and statistics will follow.",
+                        if (fb.exhausted) scoreOnly else tr("Only the score is known for this match so far. Its line-ups, events and statistics will follow."),
                         17, color = text(.85f), maxLines = 5, lineHeight = 1.5f,
                     )
                     detail == null -> Tx(
-                        fb.error ?: if (delay > 0 && fb.hasReading(st.id)) "Catching up with your stream: the data is held back ${app.footballDelay} s so it can't run ahead of the picture. " +
-                            "About ${fb.waitFor(st.id, delay)} s to go." else "Loading the match…",
+                        fb.error ?: if (delay > 0 && fb.hasReading(st.id)) tr("Catching up with your stream: the data is held back %d s so it can't run ahead of the picture. About %d s to go.", app.footballDelay, fb.waitFor(st.id, delay))
+                        else tr("Loading the match…"),
                         17, color = text(.85f), maxLines = 5, lineHeight = 1.5f,
                     )
                     // Only the score and the events are known so far (they come with the list of matches in play).
-                    st.tab != 0 && !detail.full -> Tx(fb.error ?: "Loading the match…", 17, color = text(.85f), maxLines = 3, lineHeight = 1.5f)
+                    st.tab != 0 && !detail.full -> Tx(fb.error ?: tr("Loading the match…"), 17, color = text(.85f), maxLines = 3, lineHeight = 1.5f)
                     st.tab == 0 -> {
                         val events = detail.events.asReversed()
                         SideEffect { app.matchScrollMax = events.size - 9 }
-                        if (events.isEmpty()) Tx(if (f.started) "Nothing to report yet." else "Kick-off at ${formatTime(f.kickoff)}. Line-ups usually arrive 30 to 60 minutes before.", 17, color = text(.85f), maxLines = 3, lineHeight = 1.5f)
+                        if (events.isEmpty()) Tx(if (f.started) tr("Nothing to report yet.") else tr("Kick-off at %s. Line-ups usually arrive 30 to 60 minutes before.", formatTime(f.kickoff)), 17, color = text(.85f), maxLines = 3, lineHeight = 1.5f)
                         SlidingList(events.size, st.scroll.coerceIn(0, maxOf(0, events.size - 9)), 9, 40, gap = 4, lead = 0, onDrag = { app.scrollMatch(it) }) { i, _ -> EventRow(events[i]) }
                     }
                     st.tab == 1 -> {
                         SideEffect { app.matchScrollMax = detail.stats.size - 8 }
-                        if (detail.stats.isEmpty()) Tx("No statistics for this match yet.", 17, color = text(.85f))
+                        if (detail.stats.isEmpty()) Tx(tr("No statistics for this match yet."), 17, color = text(.85f))
                         SlidingList(detail.stats.size, st.scroll.coerceIn(0, maxOf(0, detail.stats.size - 8)), 8, 46, gap = 4, lead = 0, onDrag = { app.scrollMatch(it) }) { i, _ ->
                             val s = detail.stats[i]
                             val h = s.home.trimEnd('%').toFloatOrNull() ?: 0f
@@ -524,7 +546,7 @@ fun MatchPanel(app: AppState, st: MatchPanelState) {
                             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Tx(s.home, 17, 800, modifier = Modifier.width(80.dp))
-                                    Tx(s.label, 15, color = text(.85f), modifier = Modifier.weight(1f), align = TextAlign.Center)
+                                    Tx(tr(s.label), 15, color = text(.85f), modifier = Modifier.weight(1f), align = TextAlign.Center)
                                     Tx(s.away, 17, 800, modifier = Modifier.width(80.dp), align = TextAlign.End)
                                 }
                                 // One bar split between the two sides, each in its club's colour; the side ahead is the solid one.
@@ -535,20 +557,21 @@ fun MatchPanel(app: AppState, st: MatchPanelState) {
                     st.tab == 3 -> {
                         val players = detail.players
                         SideEffect { app.matchScrollMax = players.size - 9 }
-                        if (players.isEmpty()) Tx(if (f.started) "No player ratings for this match yet." else "Player ratings come in once the match is under way.", 17, color = text(.85f), maxLines = 3, lineHeight = 1.5f)
+                        if (players.isEmpty()) Tx(tr(if (f.started) "No player ratings for this match yet." else "Player ratings come in once the match is under way."), 17, color = text(.85f), maxLines = 3, lineHeight = 1.5f)
                         SlidingList(players.size, st.scroll.coerceIn(0, maxOf(0, players.size - 9)), 9, 40, gap = 4, lead = 0, onDrag = { app.scrollMatch(it) }) { i, _ ->
                             val p = players[i]
                             Row(Modifier.fillMaxSize().round(10, white(.05f)).padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val r = p.rating
                                 Box(Modifier.width(46.dp).height(26.dp).round(8, Color(if (r == null) 0x33FFFFFF else if (r >= 7.5f) 0xFF2FBF71 else if (r >= 6.5f) 0xFFE8EAEE else 0xFFE3A33B)), contentAlignment = Alignment.Center) {
-                                    Tx(r?.let { "%.1f".format(it) } ?: "–", 15, 800, if (r == null) T.Text else T.Ink)
+                                    Tx(r?.let { "%.1f".format(Lang.locale, it) } ?: "–", 15, 800, if (r == null) T.Text else T.Ink)
                                 }
                                 Crest(if (p.home) f.home else f.away, 22)
                                 Tx(p.name, 16, 700, modifier = Modifier.weight(1f))
                                 Tx(
                                     listOfNotNull(
-                                        "${p.goals} G".takeIf { p.goals > 0 }, "${p.assists} A".takeIf { p.assists > 0 }, count(p.saves, "save", "saves"),
-                                        count(p.shots, "shot", "shots"), count(p.keyPasses, "key pass", "key passes").takeIf { p.goals == 0 }, "${p.minutes}'",
+                                        // "1 shot", "3 shots"; nothing for zero.
+                                        tr("%d G", p.goals).takeIf { p.goals > 0 }, tr("%d A", p.assists).takeIf { p.assists > 0 }, plural(p.saves, "%d save", "%d saves").takeIf { p.saves > 0 },
+                                        plural(p.shots, "%d shot", "%d shots").takeIf { p.shots > 0 }, plural(p.keyPasses, "%d key pass", "%d key passes").takeIf { p.keyPasses > 0 && p.goals == 0 }, "${p.minutes}'",
                                     ).take(3).joinToString(" · "),
                                     15, color = text(.8f),
                                 )
@@ -557,7 +580,7 @@ fun MatchPanel(app: AppState, st: MatchPanelState) {
                     }
                     else -> {
                         if (detail.home == null && detail.away == null) {
-                            Tx("Line-ups aren't out yet. They usually arrive 30 to 60 minutes before kick-off.", 17, color = text(.85f), maxLines = 3, lineHeight = 1.5f)
+                            Tx(tr("Line-ups aren't out yet. They usually arrive 30 to 60 minutes before kick-off."), 17, color = text(.85f), maxLines = 3, lineHeight = 1.5f)
                         } else {
                             val rows = lineupRows(detail.home, detail.away)
                             SideEffect { app.matchScrollMax = rows.size - 13 }
@@ -574,14 +597,16 @@ fun MatchPanel(app: AppState, st: MatchPanelState) {
             }
             Tx(
                 listOfNotNull(
-                    if (overVideo) "▶ on the picture opens this panel" else null,
-                    if (overVideo && delay > 0) "goals held back ${app.footballDelay} s" else null,
+                    if (overVideo) tr("▶ on the picture opens this panel") else null,
+                    if (overVideo && delay > 0) tr("goals held back %d s", app.footballDelay) else null,
                 ).joinToString(" · "),
                 14, color = text(.7f),
             )
             Tx(
-                if (st.head) "◀ ▶  Other matches      ▼  Its tabs      Back  Close"
-                else "◀ ▶  Tabs      ▲ ▼  Scroll" + (if (several) "      ▲ at the top  Other matches" else "      Back  Close"),
+                tr(
+                    if (st.head) "◀ ▶  Other matches      ▼  Its tabs      Back  Close"
+                    else if (several) "◀ ▶  Tabs      ▲ ▼  Scroll      ▲ at the top  Other matches" else "◀ ▶  Tabs      ▲ ▼  Scroll      Back  Close",
+                ),
                 15, color = text(.8f),
             )
         }
@@ -624,28 +649,28 @@ private fun FormTab(app: AppState, st: MatchPanelState, f: Fixture) {
     val sides = clubColours(f)
     val p = app.football.preview(st.id)
     if (p == null) {
-        Tx(app.football.error ?: "Loading the form guide…", 17, color = text(.85f), maxLines = 3)
+        Tx(app.football.error ?: tr("Loading the form guide…"), 17, color = text(.85f), maxLines = 3)
         return
     }
     val lines = buildList {
-        add(FormLine.Head("THIS SEASON IN THE LEAGUE"))
-        fun record(r: com.perso.tuner.data.TeamRecord?) = r?.let { "${it.wins} W  ${it.draws} D  ${it.losses} L" } ?: "—"
-        fun goals(r: com.perso.tuner.data.TeamRecord?) = r?.let { "Goals ${it.goalsFor} : ${it.goalsAgainst}" } ?: ""
+        add(FormLine.Head(tr("THIS SEASON IN THE LEAGUE")))
+        fun record(r: com.perso.tuner.data.TeamRecord?) = r?.let { tr("%d W  %d D  %d L", it.wins, it.draws, it.losses) } ?: "—"
+        fun goals(r: com.perso.tuner.data.TeamRecord?) = r?.let { tr("Goals %d : %d", it.goalsFor, it.goalsAgainst) } ?: ""
         add(FormLine.Pair(record(p.home), record(p.away)))
         add(FormLine.Pair(goals(p.home), goals(p.away)))
-        add(FormLine.Head("LAST RESULTS, MOST RECENT ON THE RIGHT"))
+        add(FormLine.Head(tr("LAST RESULTS, MOST RECENT ON THE RIGHT")))
         add(FormLine.Results(p.home?.form.orEmpty().takeLast(6), p.away?.form.orEmpty().takeLast(6)))
         if (p.compare.isNotEmpty()) {
-            add(FormLine.Head("HOW THEY COMPARE"))
+            add(FormLine.Head(tr("HOW THEY COMPARE")))
             p.compare.forEach { add(FormLine.Compare(it.label, it.home, it.away)) }
         }
         if (p.meetings.isNotEmpty()) {
-            add(FormLine.Head("LAST MEETINGS"))
+            add(FormLine.Head(tr("LAST MEETINGS")))
             p.meetings.take(6).forEach { m -> add(FormLine.Text("${formatDate(m.date)}   ${m.home} ${m.homeGoals ?: "–"} – ${m.awayGoals ?: "–"} ${m.away}")) }
         }
         if (p.chances.size == 3) {
-            add(FormLine.Head("THE DATA SERVICE'S FORECAST"))
-            add(FormLine.Text("${f.home.name} ${p.chances[0]}  ·  draw ${p.chances[1]}  ·  ${f.away.name} ${p.chances[2]}"))
+            add(FormLine.Head(tr("THE DATA SERVICE'S FORECAST")))
+            add(FormLine.Text(tr("%s %s  ·  draw %s  ·  %s %s", f.home.name, p.chances[0], p.chances[1], f.away.name, p.chances[2])))
         }
     }
     SideEffect { app.matchScrollMax = lines.size - 11 }
@@ -665,7 +690,7 @@ private fun FormTab(app: AppState, st: MatchPanelState, f: Fixture) {
                     Tx(line.home, 15, 800, modifier = Modifier.width(52.dp))
                     SplitBar(h, a, sides, Modifier.weight(1f))
                     Tx(line.away, 15, 800, modifier = Modifier.width(52.dp), align = TextAlign.End)
-                    Tx(line.label, 14, color = text(.8f), modifier = Modifier.width(104.dp))
+                    Tx(tr(line.label), 14, color = text(.8f), modifier = Modifier.width(104.dp))
                 }
             }
             is FormLine.Text -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) { Tx(line.text, 15, color = text(.9f)) }
@@ -673,13 +698,13 @@ private fun FormTab(app: AppState, st: MatchPanelState, f: Fixture) {
     }
 }
 
-/** "WDLWW" as small coloured squares. */
+/** "WDLWW" as small coloured squares, each with its letter in the language of the interface. */
 @Composable
 private fun ResultPills(form: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         form.forEach { c ->
             Box(Modifier.size(24.dp).round(6, Color(when (c) { 'W' -> 0xFF2FBF71; 'L' -> 0xFFD9473F; else -> 0x55FFFFFF })), contentAlignment = Alignment.Center) {
-                Tx(c.toString(), 13, 800, if (c == 'D') T.Text else Color.White)
+                Tx(trc("form", c.toString()), 13, 800, if (c == 'D') T.Text else Color.White)
             }
         }
     }
@@ -736,7 +761,7 @@ fun PromptOverlay(app: AppState, p: Prompt) {
                     keyboardActions = KeyboardActions(onAny = { app.key(Key.Ok) }),
                 )
             }
-            Tx("${p.hint} · ↵ or Back when you are done", 15, color = text(.8f), maxLines = 2)
+            Tx(tr("%s · ↵ or Back when you are done", p.hint), 15, color = text(.8f), maxLines = 2)
         }
     }
 }

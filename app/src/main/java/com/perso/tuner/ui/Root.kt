@@ -82,7 +82,7 @@ fun TunerRoot(app: AppState) {
     // not: a stream that comes back by itself behind the card must find somewhere to draw.
     val video = videoScreen && status != PlayStatus.Idle
     // Blurred frames are only worth grabbing while a panel is actually over the picture.
-    val panelsOverVideo = app.screen != Screen.Play || app.play.osd || app.play.sw || app.modal != null || app.num.isNotEmpty() || app.matchPanel != null || app.matchPrompt != null
+    val panelsOverVideo = app.screen != Screen.Play || app.play.osd || app.play.sw || app.play.more >= 0 || app.play.scores || app.modal != null || app.num.isNotEmpty() || app.matchPanel != null || app.matchPrompt != null
     // The guide keeps the picture in a small window of its own and sits on the background like a screen without video.
     val windowed = app.screen == Screen.Guide
     SideEffect {

@@ -182,6 +182,21 @@ class Prefs(private val context: Context) {
         get() = sp.getBoolean("glass", true)
         set(v) = sp.edit().putBoolean("glass", v).apply()
 
+    /** The interface's language: "" follows the device, else "en" or "fr". */
+    var language: String
+        get() = sp.getString("language", "").orEmpty()
+        set(v) = sp.edit().putString("language", v).apply()
+
+    /** Milliseconds the sound is played after the picture (negative: before), to put lips and voices back in step. */
+    var soundDelay: Int
+        get() = sp.getInt("soundDelay", 0)
+        set(v) = sp.edit().putInt("soundDelay", v).apply()
+
+    /** Switch the screen to the rhythm of what is playing (50 Hz for French TV, 24 for films) when it offers one. */
+    var matchRate: Boolean
+        get() = sp.getBoolean("matchRate", true)
+        set(v) = sp.edit().putBoolean("matchRate", v).apply()
+
     /** Xtream live streams: "ts" (MPEG-TS, works with most providers) or "m3u8" (HLS). */
     var liveFormat: String
         get() = sp.getString("liveFormat", "ts") ?: "ts"

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.perso.tuner.text.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -265,7 +266,7 @@ class Epg(private val repo: Repo, private val scope: CoroutineScope, private val
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     batch.forEach { if (it.key !in cache) cache[it.key] = emptyList() }
-                    problem = "The guide couldn't be loaded (${e.message ?: e.javaClass.simpleName})"
+                    problem = tr("The guide couldn't be loaded (%s)", e.message ?: e.javaClass.simpleName)
                 }
             } finally {
                 synchronized(lock) { batch.forEach { xmlLoaded += it.key } }

@@ -19,6 +19,8 @@ Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from 
 - Your provider's folders, plus your own: hold OK on a channel to save it to one.
 - A guide per folder, and the five channels you watched last one click away.
 - When a stream drops, Tuner reconnects by itself and keeps trying.
+- The screen takes the rhythm of the video (50 Hz for French TV, 24 Hz for films) when your TV offers it, so camera pans don't judder.
+- Voices out of step with lips? The last button of the playback bar moves the sound, and shows what is playing and how.
 
 **Movies and series**
 - Browse by poster, pick up where you stopped.
@@ -26,8 +28,9 @@ Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from 
 
 **Football**
 - Yesterday's, today's and tomorrow's matches of the five big leagues, the Champions League and the Europa League, each with the channel showing it.
-- Follow your clubs: their matches come first, and a card reminds you five minutes before kick-off.
+- Follow your clubs, from a match or from a league table: their matches come first, the next one waits on Home, and a card reminds you five minutes before kick-off.
 - While you watch, the score, the minute and the stats sit in the playback bar. One more click opens the timeline, the line-ups and the players' ratings.
+- The other matches' scores over the picture, one press away.
 - League tables and top scorers.
 
 **Easy on the eyes**
@@ -35,6 +38,9 @@ Frosted-glass panels, and a background that takes its colours from what you are 
 
 **On a phone too**
 Same app, in landscape: tap, drag the lists, slide the guide through time.
+
+**In English or in French**
+Tuner follows your TV's language. Settings › Appearance › Language holds it to one.
 
 **It updates itself**
 When a new version is out, Tuner tells you and Settings › About installs it. No computer needed.
@@ -58,6 +64,7 @@ When a new version is out, Tuner tells you and Settings › About installs it. N
 | **CH+ CH−** | Next or previous channel |
 | **◀** on live TV | The channels you watched last |
 | **▶** on live TV | The match panel, when a match is on |
+| **▼** on live TV | The other matches' scores, while some are being played |
 | **◀ ▶** in a movie | Skip back or forward. Hold to go faster |
 
 ## Thanks

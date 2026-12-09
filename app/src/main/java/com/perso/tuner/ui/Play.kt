@@ -54,6 +54,11 @@ import com.perso.tuner.data.FolderRef
 import com.perso.tuner.data.after
 import com.perso.tuner.data.at
 import com.perso.tuner.player.PlayStatus
+import com.perso.tuner.player.showsEvenly
+import com.perso.tuner.text.Lang
+import com.perso.tuner.text.plural
+import com.perso.tuner.text.tr
+import com.perso.tuner.text.trc
 import kotlinx.coroutines.delay
 
 @Composable
@@ -98,7 +103,7 @@ fun PlayScreen(app: AppState) {
         Box(Modifier.fillMaxSize().padding(start = 32.dp, top = 28.dp), contentAlignment = Alignment.TopStart) {
             Row(Modifier.panel(999).padding(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Ic(Icons.Sync, 18)
-                Tx(if (v == null) "Reconnecting…" else "Buffering…", 16, 700)
+                Tx(tr(if (v == null) "Reconnecting…" else "Buffering…"), 16, 700)
             }
         }
     }
@@ -117,6 +122,123 @@ fun PlayScreen(app: AppState) {
     ) {
         Box(Modifier.fillMaxSize()) { Switcher(app) }
     }
+    AnimatedVisibility(
+        visible = p.scores && v == null && !p.osd && !p.sw && p.more < 0,
+        enter = slideInVertically(tween(220)) { -it / 3 } + fadeIn(tween(180)),
+        exit = slideOutVertically(tween(200)) { -it / 3 } + fadeOut(tween(160)),
+    ) {
+        Box(Modifier.fillMaxSize()) { ScoresStrip(app) }
+    }
+    AnimatedVisibility(
+        visible = p.more >= 0,
+        enter = slideInVertically(tween(220)) { it / 5 } + fadeIn(tween(180)),
+        exit = slideOutVertically(tween(200)) { it / 5 } + fadeOut(tween(160)),
+    ) {
+        Box(Modifier.fillMaxSize()) { MorePanel(app) }
+    }
+    if (app.playInfo) InfoPanel(app)
+}
+
+/** The last button of the playback bar: the things set or looked at once in a while, in a small panel that leaves the picture in view. */
+@Composable
+private fun MorePanel(app: AppState) {
+    val rows = app.moreRows()
+    val at = app.play.more.coerceIn(0, rows.size - 1)
+    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.BottomEnd) {
+        Column(Modifier.width(540.dp).tap { }.panel(26).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            rows.forEachIndexed { i, row ->
+                val focused = i == at
+                Tint(focused) {
+                    Row(
+                        Modifier.fillMaxWidth().height(54.dp).tap { app.touch(focused, press = !row.adjust) { app.aimMore(i) } }.glow(focused, 14).round(14, fill(focused)).padding(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Ic(row.icon, 22)
+                        Tx(row.label, 17, 700, modifier = Modifier.weight(1f))
+                        if (row.adjust) {
+                            // Under a finger, the two arrows are buttons.
+                            Box(Modifier.size(40.dp).tap { app.aimMore(i); app.key(Key.Left) }, contentAlignment = Alignment.Center) { Ic(Icons.ChevronLeft, 20) }
+                            Tx(row.value, 16, 800, modifier = Modifier.width(132.dp), align = TextAlign.Center)
+                            Box(Modifier.size(40.dp).tap { app.aimMore(i); app.key(Key.Right) }, contentAlignment = Alignment.Center) { Ic(Icons.ChevronRight, 20) }
+                        } else if (row.value.isNotEmpty()) Tx(row.value, 16, 800) else Ic(Icons.ChevronRight, 20)
+                    }
+                }
+            }
+            Tx(rows[at].hint, 14, color = text(.8f), maxLines = 2, lineHeight = 1.35f, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp))
+        }
+    }
+}
+
+/**
+ * What is playing and how, for telling one stream from another and a TV's trouble from a provider's.
+ * It stays up while channels are changed, so it is a plain dark pane: glass would have to keep reading the picture back.
+ */
+@Composable
+private fun InfoPanel(app: AppState) {
+    var info by remember { mutableStateOf(app.player.info()) }
+    LaunchedEffect(Unit) { while (true) { info = app.player.info(); delay(1000) } }
+    val i = info ?: return
+    val screen = app.screenRate()
+    val lines = listOfNotNull(
+        tr("Picture") to listOfNotNull(i.picture, i.frameRate.takeIf { it > 0f }?.let { tr("%s a second", hz(it)) }, i.hdr).joinToString(" · ").ifEmpty { trc("picture", "None") },
+        i.pictureDecoder?.let { tr("Picture decoder") to "$it · " + tr(if (i.softwarePicture) "software" else "the TV's chip") },
+        tr("Sound") to listOfNotNull(i.sound, i.soundLanguage).joinToString(" · ").ifEmpty { trc("sound", "None") },
+        i.soundDecoder?.let { tr("Sound decoder") to it },
+        tr("Stream") to listOfNotNull(i.container, i.megabits.takeIf { it > 0f }?.let { tr("%s Mbit/s arriving", "%.1f".format(Lang.locale, it)) }).joinToString(" · ").ifEmpty { "—" },
+        tr("Buffer") to tr("%s s in hand", "%.1f".format(Lang.locale, i.bufferMs / 1000f)),
+        tr("Dropped frames") to i.dropped.toString(),
+        (tr("Screen") to "${hz(screen)} Hz" + if (i.frameRate > 0f) " · " + tr(if (showsEvenly(screen, i.frameRate)) "in step with the video" else "not in step with the video") else "").takeIf { screen > 0f },
+        (tr("Sound delay") to app.soundDelayLabel()).takeIf { app.soundDelay != 0 },
+    )
+    // Below the strip of the other scores while that is up.
+    Box(Modifier.fillMaxSize().padding(start = 32.dp, top = if (app.play.scores) 226.dp else 76.dp), contentAlignment = Alignment.TopStart) {
+        Column(Modifier.width(560.dp).panel(18, Color(0xD90B0E14), white(.16f)).padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            lines.forEach { (label, value) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Tx(label.uppercase(), 13, 800, text(.7f), Modifier.width(150.dp).padding(top = 2.dp), spacing = .05f)
+                    Tx(value, 15, 600, modifier = Modifier.weight(1f), maxLines = 2, lineHeight = 1.3f)
+                }
+            }
+        }
+    }
+}
+
+/** The day's other matches over the top of the picture: nine to a page, those being played first. */
+@Composable
+private fun ScoresStrip(app: AppState) {
+    val all = app.otherScores()
+    val pages = (all.size + SCORES_PER_PAGE - 1) / SCORES_PER_PAGE
+    val page = app.play.scoresPage.coerceIn(0, maxOf(0, pages - 1))
+    val shown = all.drop(page * SCORES_PER_PAGE).take(SCORES_PER_PAGE)
+    Box(Modifier.fillMaxSize().padding(start = 32.dp, top = 24.dp, end = 32.dp), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.fillMaxWidth().tap { app.closeScores() }.panel(22).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Tx(tr("OTHER MATCHES") + if (pages > 1) "  ·  " + tr("%d OF %d", page + 1, pages) else "", 13, 800, text(.8f), Modifier.weight(1f), spacing = .06f)
+                Tx(tr(if (pages > 1) "◀ ▶  More      ▼  Close" else "▼  Close"), 14, color = text(.75f))
+            }
+            shown.chunked(3).forEach { line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    line.forEach { f -> ScoreChip(app, f, Modifier.weight(1f)) }
+                    repeat(3 - line.size) { Box(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScoreChip(app: AppState, f: com.perso.tuner.data.Fixture, modifier: Modifier) {
+    val clock = app.football.clock(f)
+    Row(modifier.height(40.dp).round(12, white(.08f)).padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Tx(f.home.name, 15, 700, modifier = Modifier.weight(1f), align = TextAlign.End)
+        Crest(f.home, 22)
+        Tx(if (f.started && f.homeGoals != null) "${f.homeGoals} – ${f.awayGoals ?: 0}" else "–", 16, 800, modifier = Modifier.width(46.dp), align = TextAlign.Center)
+        Crest(f.away, 22)
+        Tx(f.away.name, 15, 700, modifier = Modifier.weight(1f))
+        Box(Modifier.width(54.dp), contentAlignment = Alignment.CenterEnd) {
+            if (f.live) LiveBadge(clock) else Tx(if (f.started || clock.isNotEmpty()) clock else formatTime(f.kickoff), 14, 800, text(.8f))
+        }
+    }
 }
 
 @Composable
@@ -131,17 +253,17 @@ private fun LiveOsd(app: AppState, c: Channel, status: PlayStatus) {
         leading = { Tint(true) { Logo(c.logo, c.name, 60, 14, focused = true, textSize = 18) } },
         line = listOfNotNull(
             c.num.toString(), c.name,
-            if (status == PlayStatus.Loading) "Connecting…" else quality,
+            if (status == PlayStatus.Loading) tr("Connecting…") else quality,
             app.player.audioLabel.takeIf { status == PlayStatus.Playing },
         ).joinToString(" · "),
         title = now?.title ?: c.name,
-        nextLabel = next?.let { "NEXT · ${formatTime(it.start)}" },
+        nextLabel = next?.let { tr("NEXT · %s", formatTime(it.start)) },
         nextTitle = next?.title,
         start = now?.let { formatTime(it.start) },
         end = now?.let { formatTime(it.end) },
         fraction = now?.let { (app.now - it.start).toFloat() / (it.end - it.start) },
-        noProgress = if (progs == null) "Loading the guide…" else "No guide data for this channel",
-        badge = "LIVE", badgeColor = T.Live,
+        noProgress = tr(if (progs == null) "Loading the guide…" else "No guide data for this channel"),
+        badge = tr("LIVE"), badgeColor = T.Live,
         hint = "",
         // The match on this channel: score, clock and the figures people look for first, without leaving the picture.
         extra = match?.let { { MatchStrip(app, it) } },
@@ -159,16 +281,16 @@ private fun VodOsd(app: AppState, v: VodPlay, status: PlayStatus) {
                 if (!v.poster.isNullOrBlank()) AsyncImage(v.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         },
-        line = if (status == PlayStatus.Loading) "${v.sub} · Loading…" else v.sub,
+        line = if (status == PlayStatus.Loading) "${v.sub} · ${tr("Loading…")}" else v.sub,
         title = v.title,
-        nextLabel = if (v.next.isNotEmpty()) "NEXT" else null,
+        nextLabel = if (v.next.isNotEmpty()) tr("NEXT") else null,
         nextTitle = v.next.ifEmpty { null },
         start = clock(position),
         end = if (duration > 0) clock(duration) else "--:--",
         fraction = if (duration > 0) position.toFloat() / duration else 0f,
         noProgress = "",
-        badge = if (v.kind == "movie") "MOVIE" else "SERIES", badgeColor = white(.22f),
-        hint = if (app.play.bar) "◀▶ Skip · ▼ Buttons" else "▲ Skip through · ▼ Hide",
+        badge = if (v.kind == "movie") tr("MOVIE") else tr("SERIES"), badgeColor = white(.22f),
+        hint = tr(if (app.play.bar) "◀▶ Skip · ▼ Buttons" else "▲ Skip through · ▼ Hide"),
         barFocused = app.play.bar,
         onSeek = { app.player.seekToFraction(it); app.showOsd() },
     )
@@ -296,10 +418,10 @@ private fun Switcher(app: AppState) {
         Row(Modifier.fillMaxWidth().height(76.dp).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(52.dp).tap { app.key(Key.Left) }, contentAlignment = Alignment.CenterStart) { Ic(Icons.ChevronLeft, 22, text(.8f)) }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Tx(if (p.swRecent) "Recent" else app.folderName(p.swFolder), 20, 800)
+                Tx(if (p.swRecent) tr("Recent") else app.folderName(p.swFolder), 20, 800)
                 Tx(
-                    if (p.swRecent) "The channels you watched last"
-                    else "${if (p.swFolder is FolderRef.User) "My folder · " else ""}${list.size} channel${if (list.size == 1) "" else "s"}", 15, color = text(.8f),
+                    if (p.swRecent) tr("The channels you watched last")
+                    else (if (p.swFolder is FolderRef.User) tr("My folder") + " · " else "") + plural(list.size, "%d channel", "%d channels"), 15, color = text(.8f),
                 )
             }
             Box(Modifier.size(52.dp).tap { app.key(Key.Right) }, contentAlignment = Alignment.CenterEnd) { Ic(Icons.ChevronRight, 22, text(.8f)) }
@@ -320,8 +442,8 @@ private fun Switcher(app: AppState) {
                     ) {
                         Tx(x.num.toString(), 16, color = LocalFg.current.copy(alpha = .8f), modifier = Modifier.width(40.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Tx(x.name + if (x.key == p.ch) "  ·  watching" else "", 17, 800)
-                            Tx(now?.title ?: "No guide data", 16, color = LocalSub.current)
+                            Tx(x.name + if (x.key == p.ch) "  ·  " + tr("watching") else "", 17, 800)
+                            Tx(now?.title ?: tr("No guide data"), 16, color = LocalSub.current)
                             if (now != null) {
                                 Bar((app.now - now.start).toFloat() / (now.end - now.start), 4, LocalFg.current.copy(alpha = .2f), LocalFg.current, modifier = Modifier.fillMaxWidth())
                             }
@@ -330,15 +452,15 @@ private fun Switcher(app: AppState) {
                     }
                 }
             } }
-            if (list.isEmpty()) Tx(if (p.swRecent) "Nothing yet. A channel comes here when you leave it for another one. Press ◀ ▶ for a folder." else "No channels in this folder. Press ◀ ▶ for another folder.", 17, color = text(.85f), maxLines = 4, lineHeight = 1.45f, modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp))
+            if (list.isEmpty()) Tx(tr(if (p.swRecent) "Nothing yet. A channel comes here when you leave it for another one. Press ◀ ▶ for a folder." else "No channels in this folder. Press ◀ ▶ for another folder."), 17, color = text(.85f), maxLines = 4, lineHeight = 1.45f, modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp))
         }
     }
     Box(Modifier.fillMaxSize().padding(end = 32.dp, bottom = 28.dp), contentAlignment = Alignment.BottomEnd) {
         Row(Modifier.panel(999).padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Tx("OK  Switch", 16)
-            Tx("◀ ▶  Folder", 16)
-            Tx("Back  Close", 16)
-            if (p.swRecent) Tx("◀ on the picture opens this list", 16, color = text(.75f))
+            Tx(tr("OK  Switch"), 16)
+            Tx(tr("◀ ▶  Folder"), 16)
+            Tx(tr("Back  Close"), 16)
+            if (p.swRecent) Tx(tr("◀ on the picture opens this list"), 16, color = text(.75f))
         }
     }
 }
@@ -351,14 +473,14 @@ private fun ErrorCard(app: AppState, name: String?, detail: String?, unplayable:
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Ic(Icons.WifiOff, 34, T.Warn)
                 Column(Modifier.weight(1f)) {
-                    Tx(if (unplayable != null) "This TV can't show ${name ?: "this"}" else "${name ?: "This"} isn't responding", 24, 800, maxLines = 2, lineHeight = 1.2f)
+                    Tx(if (unplayable != null) tr("This TV can't show %s", name ?: tr("this")) else tr("%s isn't responding", name ?: tr("This")), 24, 800, maxLines = 2, lineHeight = 1.2f)
                     Tx(
                         when {
                             // The stream arrives; it is the device that has nothing to decode its picture with.
-                            unplayable != null && live -> "Its picture is $unplayable, and this TV has no decoder for that. Try another version of the channel (HD, FHD)."
-                            unplayable != null -> "Its picture is $unplayable, and this TV has no decoder for that."
-                            detail != null -> "The stream can't be opened. Tuner keeps trying."
-                            else -> "The provider isn't sending video. Tuner keeps trying."
+                            unplayable != null && live -> tr("Its picture is %s, and this TV has no decoder for that. Try another version of the channel (HD, FHD).", unplayable)
+                            unplayable != null -> tr("Its picture is %s, and this TV has no decoder for that.", unplayable)
+                            detail != null -> tr("The stream can't be opened. Tuner keeps trying.")
+                            else -> tr("The provider isn't sending video. Tuner keeps trying.")
                         }, 16, color = text(.85f), maxLines = 3, lineHeight = 1.3f,
                     )
                 }

@@ -63,6 +63,9 @@ import com.perso.tuner.data.Channel
 import com.perso.tuner.data.FolderRef
 import com.perso.tuner.data.after
 import com.perso.tuner.data.at
+import com.perso.tuner.text.plural
+import com.perso.tuner.text.tr
+import com.perso.tuner.text.trc
 import kotlinx.coroutines.delay
 
 // ------------------------------------------------------------------ Home
@@ -98,15 +101,17 @@ fun HomeScreen(app: AppState) {
                 Modifier.width(480.dp).tap { app.touch(h.z == "hero" && h.i == 2, press = true) { app.home = h.copy(z = "hero", i = 2) } },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Tx(f.league.uppercase(), 15, 800, text(.85f), spacing = .08f)
+                Tx(tr(f.league).uppercase(), 15, 800, text(.85f), spacing = .08f)
                 Row(horizontalArrangement = Arrangement.spacedBy(30.dp), verticalAlignment = Alignment.CenterVertically) {
                     Crest(f.home, 128)
                     // No score here: Home must not give a result away.
-                    Tx(app.matchWhen(f).substringAfterLast(' '), 46, 800, spacing = -.02f)
+                    Tx(app.matchTime(f), 46, 800, spacing = -.02f)
                     Crest(f.away, 128)
                 }
                 Tx("${f.home.name} – ${f.away.name}", 24, 800)
-                Tx(app.matchWhen(f).let { if (it == "Live") "Being played now" else if (' ' in it) it.substringBeforeLast(' ') else "Today" }, 16, color = text(.85f))
+                // The day, and the channel once one of the viewer's is known to show it.
+                val day = app.matchDay(f)
+                Tx(listOfNotNull(day, app.football.channels[f.id]?.firstOrNull()?.let { tr("on %s", it.name) }).joinToString(" · "), 16, color = text(.85f))
             }
         }
     }
@@ -116,25 +121,25 @@ fun HomeScreen(app: AppState) {
         if (last != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 LiveBadge()
-                Tx("Last watched · ${last.num} ${last.name}", 16, 600, text(.9f))
+                Tx(tr("Last watched · %s %s", last.num, last.name), 16, 600, text(.9f))
             }
             Tx(prog?.title ?: last.name, 44, 800, maxLines = 2, lineHeight = 1.08f, spacing = -.03f)
             if (prog != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Tx("${formatTime(prog.start)} – ${formatTime(prog.end)}", 16, color = text(.9f))
                     Bar((app.now - prog.start).toFloat() / (prog.end - prog.start), 5, white(.25f), modifier = Modifier.width(180.dp))
-                    Tx("${minutesLabel(prog.end - app.now)} left", 16, color = text(.9f))
+                    Tx(tr("%s left", minutesLabel(prog.end - app.now)), 16, color = text(.9f))
                 }
             }
         } else {
-            Tx("Pick something to watch", 44, 800, lineHeight = 1.08f, spacing = -.03f)
-            Tx("Your channels are ready. Browse them by folder, or open the guide.", 18, color = text(.9f), maxLines = 2)
+            Tx(tr("Pick something to watch"), 44, 800, lineHeight = 1.08f, spacing = -.03f)
+            Tx(tr("Your channels are ready. Browse them by folder, or open the guide."), 18, color = text(.9f), maxLines = 2)
         }
         // The match's button may run past the column the titles are held to.
         Row(Modifier.padding(top = 6.dp).wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             fun hero(i: Int): () -> Unit = { app.touch(h.z == "hero" && h.i == i, press = true) { app.home = h.copy(z = "hero", i = i) } }
-            PillButton(if (last != null) "Watch live" else "Browse channels", h.z == "hero" && h.i == 0, if (last != null) Icons.Play else Icons.Tv, onTap = hero(0))
-            PillButton("Open guide", h.z == "hero" && h.i == 1, Icons.Grid, onTap = hero(1))
+            PillButton(tr(if (last != null) "Watch live" else "Browse channels"), h.z == "hero" && h.i == 0, if (last != null) Icons.Play else Icons.Tv, onTap = hero(0))
+            PillButton(tr("Open guide"), h.z == "hero" && h.i == 1, Icons.Grid, onTap = hero(1))
             // A followed club's match: the one being played, else its next.
             app.homeMatch()?.let { f -> PillButton("${f.home.name} – ${f.away.name} · ${app.matchWhen(f)}", h.z == "hero" && h.i == 2, Icons.Football, onTap = hero(2)) }
         }
@@ -143,7 +148,7 @@ fun HomeScreen(app: AppState) {
     Column(Modifier.fillMaxSize().padding(start = 32.dp, end = 32.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
         val cont = app.homeContinue()
         if (cont.isNotEmpty()) {
-            Tx("Continue watching", 19, 800)
+            Tx(tr("Continue watching"), 19, 800)
             Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 val accent = LocalAccent.current
                 cont.forEachIndexed { i, p ->
@@ -153,21 +158,21 @@ fun HomeScreen(app: AppState) {
                             Box(Modifier.fillMaxWidth().height(100.dp).thumb(hueOf(p.title))) {
                                 if (!p.poster.isNullOrBlank()) AsyncImage(p.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
                                 Box(Modifier.padding(8.dp).round(999, T.Base.copy(alpha = .65f)).padding(horizontal = 10.dp, vertical = 2.dp)) {
-                                    Tx(if (p.kind == "movie") "MOVIE" else "SERIES", 14, 800, Color.White)
+                                    Tx(if (p.kind == "movie") tr("MOVIE") else tr("SERIES"), 14, 800, Color.White)
                                 }
                                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(p.fraction).height(4.dp).drawBehind { drawRect(accent.value) })
                             }
                             Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Tx(p.title, 17, 800)
-                                val left = "${minutesLabel(p.duration - p.position)} left"
-                                Tx(if (p.kind == "movie") "Movie · $left" else "${p.subtitle.substringBeforeLast(" · ")} · $left", 15, color = LocalSub.current)
+                                val left = minutesLabel(p.duration - p.position)
+                                Tx(if (p.kind == "movie") tr("Movie · %s left", left) else tr("%s · %s left", p.subtitle.substringBeforeLast(" · "), left), 15, color = LocalSub.current)
                             }
                         }
                     }
                 }
             }
         }
-        Tx("My folders", 19, 800)
+        Tx(tr("My folders"), 19, 800)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             app.homeFolders().forEachIndexed { i, f ->
                 val focused = h.z == "folders" && h.i == i
@@ -184,7 +189,7 @@ fun HomeScreen(app: AppState) {
                 }
             }
         }
-        if (app.userFolderCount == 0) Tx("Hold OK on any channel to save it to a folder of your own.", 15, color = text(.8f))
+        if (app.userFolderCount == 0) Tx(tr("Hold OK on any channel to save it to a folder of your own."), 15, color = text(.8f))
     }
 }
 
@@ -213,7 +218,7 @@ fun ChannelsScreen(app: AppState) {
         Column(Modifier.width(450.dp).fillMaxHeight().panel().padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
                 Tx(folder?.name ?: "", 19, 800, modifier = Modifier.weight(1f))
-                Tx("${list.size} channel${if (list.size == 1) "" else "s"}", 15, color = text(.8f), modifier = Modifier.padding(start = 8.dp))
+                Tx(plural(list.size, "%d channel", "%d channels"), 15, color = text(.8f), modifier = Modifier.padding(start = 8.dp))
             }
             // A different folder is a different list: start it in place instead of gliding across from the old one.
             // The rows (logos, guide lines) are only built once the folder focus rests on a folder, and fade in.
@@ -231,8 +236,9 @@ fun ChannelsScreen(app: AppState) {
                 }
                 if (list.isEmpty()) {
                     Tx(
-                        if (folder?.ref is FolderRef.User) "No channels in this folder yet. Hold OK on a channel, or open it and choose Save, to add it."
-                        else "No channels in this folder.",
+                        // The button is named as the player names it (see AppState.osdButtons).
+                        if (folder?.ref is FolderRef.User) tr("No channels in this folder yet. Hold OK on a channel, or open it and choose %s, to add it.", trc("button", "Save"))
+                        else tr("No channels in this folder."),
                         17, color = text(.85f), maxLines = 4, lineHeight = 1.5f, modifier = Modifier.padding(horizontal = 14.dp, vertical = 24.dp),
                     )
                 }
@@ -274,18 +280,18 @@ private fun NowNextCard(app: AppState, c: Channel) {
     val next = now?.let { progs.after(it) } ?: progs?.firstOrNull { it.start > app.now }
     Column(Modifier.fillMaxWidth().panel().padding(horizontal = 22.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (now != null) {
-            Tx("NOW · ${formatTime(now.start)} – ${formatTime(now.end)}", 15, 800, text(.85f), spacing = .05f)
+            Tx(tr("NOW · %s – %s", formatTime(now.start), formatTime(now.end)), 15, 800, text(.85f), spacing = .05f)
             Tx(now.title, 24, 800, maxLines = 2, lineHeight = 1.15f)
             Bar((app.now - now.start).toFloat() / (now.end - now.start), 5, white(.2f), modifier = Modifier.fillMaxWidth())
         } else {
             Tx("${c.num} · ${app.repo.library.categoryByKey[c.categoryKey]?.name ?: ""}", 15, 800, text(.85f), spacing = .05f)
             Tx(c.name, 24, 800, maxLines = 2, lineHeight = 1.15f)
-            Tx(if (progs == null) "Loading the guide…" else "No guide data for this channel", 16, color = text(.85f))
+            Tx(tr(if (progs == null) "Loading the guide…" else "No guide data for this channel"), 16, color = text(.85f))
         }
         if (next != null) {
             Divider()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Tx("Next ${formatTime(next.start)}", 16, color = text(.85f))
+                Tx(tr("Next %s", formatTime(next.start)), 16, color = text(.85f))
                 Tx(next.title, 16, 700, modifier = Modifier.weight(1f), align = TextAlign.End)
             }
         }
@@ -369,9 +375,9 @@ fun GuideScreen(app: AppState) {
                             Tx(p.title, 16, color = text(.85f))
                         } else {
                             val status = when {
-                                p.start <= app.now && p.end > app.now -> "On now · ${minutesLabel(p.end - app.now)} left"
-                                p.start > app.now -> "Starts in ${minutesLabel(p.start - app.now)}"
-                                else -> "Earlier today"
+                                p.start <= app.now && p.end > app.now -> tr("On now · %s left", minutesLabel(p.end - app.now))
+                                p.start > app.now -> tr("Starts in %s", minutesLabel(p.start - app.now))
+                                else -> tr("Earlier today")
                             }
                             Tx("${formatTime(p.start)} – ${formatTime(p.end)}  ·  $status", 16, 600, text(.9f))
                             if (!p.desc.isNullOrBlank()) Tx(p.desc, 15, color = text(.8f), maxLines = 3, lineHeight = 1.4f, modifier = Modifier.padding(top = 2.dp))
@@ -389,12 +395,12 @@ fun GuideScreen(app: AppState) {
                 Tx(app.folderName(g.folder), 15, 700)
             }
             Tx(
-                app.epg.problem ?: if (app.epg.busy > 0) "Loading guide for ${app.folderName(g.folder)}…" else "${rows.size} channel${if (rows.size == 1) "" else "s"}",
+                app.epg.problem ?: if (app.epg.busy > 0) tr("Loading guide for %s…", app.folderName(g.folder)) else plural(rows.size, "%d channel", "%d channels"),
                 15, color = text(.8f), modifier = Modifier.weight(1f),
             )
-            KeyTag("OK")
-            Tx("Watch", 15, color = text(.85f))
-            Tx("◀  Folders", 15, color = text(.85f), modifier = Modifier.padding(start = 8.dp))
+            KeyTag(tr("OK"))
+            Tx(tr("Watch"), 15, color = text(.85f))
+            Tx(tr("◀  Folders"), 15, color = text(.85f), modifier = Modifier.padding(start = 8.dp))
         }
 
         Column(Modifier.fillMaxWidth().weight(1f).onSizeChanged { grid = maxOf(600, (it.width / density).toInt() - CHANNEL_COLUMN) }.panel(18)) {
@@ -412,7 +418,7 @@ fun GuideScreen(app: AppState) {
                     if (nowX in 0f..1f) {
                         Box(Modifier.offset(x = (nowAt - 55).dp).width(110.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
                             Box(Modifier.drawBehind { drawRoundRect(accent.value, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2)) }.padding(horizontal = 12.dp, vertical = 3.dp)) {
-                                Tx("NOW ${formatTime(app.now)}", 14, 800, T.Base, spacing = .04f)
+                                Tx(tr("NOW %s", formatTime(app.now)), 14, 800, T.Base, spacing = .04f)
                             }
                         }
                     }
@@ -453,7 +459,7 @@ fun GuideScreen(app: AppState) {
     }
 
     if (rows.isEmpty()) {
-        Tx("No channels in this folder. Press ◀ to pick another.", 18, color = text(.88f), modifier = Modifier.padding(start = 280.dp, top = 330.dp))
+        Tx(tr("No channels in this folder. Press ◀ to pick another."), 18, color = text(.88f), modifier = Modifier.padding(start = 280.dp, top = 330.dp))
     }
     AnimatedVisibility(g.z == "folders", enter = slideInHorizontally(tween(220)) { -it / 2 } + fadeIn(tween(160)), exit = slideOutHorizontally(tween(180)) { -it / 2 } + fadeOut(tween(140))) {
         Column(
@@ -461,10 +467,10 @@ fun GuideScreen(app: AppState) {
             Modifier.padding(20.dp).width(300.dp).fillMaxHeight().tap { }.solidPanel(22).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Tx("Guide folder", 19, 800, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp))
+            Tx(tr("Guide folder"), 19, 800, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp))
             FolderTree(app, g.fi, focused = true, rows = 13, onTap = { app.tapGuideFolder(it) }, onDrag = { app.aimGuideFolder(it) })
             Spacer(Modifier.weight(1f))
-            Tx("Opens on your last folder. Hide unused provider folders in Settings › Folders.", 15, color = text(.8f), maxLines = 3, lineHeight = 1.4f, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            Tx(tr("Opens on your last folder. Hide unused provider folders in Settings › Folders."), 15, color = text(.8f), maxLines = 3, lineHeight = 1.4f, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
         }
     }
 }

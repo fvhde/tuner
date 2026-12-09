@@ -267,10 +267,23 @@ class FootballTest {
     }
 
     @Test
+    fun `a club followed from a table is recognised under either of its names`() {
+        // Followed from the table: the short name, with the full one kept beside it.
+        val psg = FavouriteTeam(0, "PSG", alias = "Paris Saint-Germain FC")
+        assertTrue(isTeam(psg, Team(85, "Paris Saint Germain"))) // as API-Football lists its matches
+        assertTrue(isTeam(psg, Team(-1, "PSG"))) // as the scores service does
+        assertFalse(isTeam(psg, Team(1045, "Paris FC")))
+        val barca = FavouriteTeam(0, "Barça", alias = "FC Barcelona")
+        assertTrue(isTeam(barca, Team(529, "Barcelona")))
+        assertTrue(namedLike(FavouriteTeam(80, "Marseille"), "Olympique de Marseille").not()) // the full name alone doesn't say it…
+        assertTrue(namedLike(FavouriteTeam(80, "Marseille"), "Marseille")) // …the short one does: a table's line is tried under both
+    }
+
+    @Test
     fun `league tables and scorers are read from football-data`() {
         val table = parseStandings(load("standings.json"))
         assertEquals(4, table.size)
-        assertEquals(TableRow(1, Team(524, "PSG", "https://crests.football-data.org/524.png"), 12, 9, 2, 1, 27, 12, 29), table.first())
+        assertEquals(TableRow(1, Team(524, "PSG", "https://crests.football-data.org/524.png"), 12, 9, 2, 1, 27, 12, 29, fullName = "Paris Saint-Germain FC"), table.first())
         val scorers = parseScorers(load("scorers.json"))
         assertEquals(3, scorers.size)
         assertEquals("Amine Gouiri", scorers.first().name)

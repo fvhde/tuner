@@ -44,10 +44,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.perso.tuner.data.FolderRef
 import com.perso.tuner.player.TunerPlayer
+import com.perso.tuner.text.Lang
+import com.perso.tuner.text.tr
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 
 fun formatTime(millis: Long): String {
     val c = Calendar.getInstance()
@@ -55,9 +56,9 @@ fun formatTime(millis: Long): String {
     return "%02d:%02d".format(c[Calendar.HOUR_OF_DAY], c[Calendar.MINUTE])
 }
 
-fun formatDateTime(millis: Long): String = SimpleDateFormat("EEE d MMM, HH:mm", Locale.ENGLISH).format(Date(millis))
-fun formatDate(millis: Long): String = SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(Date(millis))
-fun formatDay(millis: Long): String = SimpleDateFormat("EEE d MMM", Locale.ENGLISH).format(Date(millis))
+fun formatDateTime(millis: Long): String = SimpleDateFormat("EEE d MMM, HH:mm", Lang.locale).format(Date(millis))
+fun formatDate(millis: Long): String = SimpleDateFormat("d MMM yyyy", Lang.locale).format(Date(millis))
+fun formatDay(millis: Long): String = SimpleDateFormat("EEE d MMM", Lang.locale).format(Date(millis))
 
 fun minutesLabel(millis: Long): String {
     val m = ((millis + 59_999) / MINUTE).coerceAtLeast(0)
@@ -105,7 +106,7 @@ fun Bar(fraction: Float, height: Int, track: Color, fill: Color? = null, modifie
 }
 
 @Composable
-fun LiveBadge(label: String = "LIVE", color: Color = T.Live) {
+fun LiveBadge(label: String = tr("LIVE"), color: Color = T.Live) {
     // Something being played live breathes: its badge dims and comes back, about once every two seconds.
     val motion = LocalMotion.current.takeIf { color == T.Live }
     Box(
@@ -229,9 +230,9 @@ fun FolderTree(app: AppState, current: Int, focused: Boolean, rows: Int, modifie
     val folders = app.folders
     val users = app.userFolderCount
     val lines = buildList {
-        if (users > 0) add(TreeLine.Head("MY FOLDERS"))
+        if (users > 0) add(TreeLine.Head(tr("MY FOLDERS")))
         folders.forEachIndexed { i, f ->
-            if (i == users) add(TreeLine.Head("PROVIDER"))
+            if (i == users) add(TreeLine.Head(tr("PROVIDER")))
             add(TreeLine.Item(i, f))
         }
     }

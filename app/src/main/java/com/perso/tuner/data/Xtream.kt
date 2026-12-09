@@ -1,5 +1,6 @@
 package com.perso.tuner.data
 
+import com.perso.tuner.text.tr
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.DecodeSequenceMode
 import kotlinx.serialization.json.Json
@@ -103,7 +104,7 @@ class XtreamApi(private val http: OkHttpClient, private val playlist: Playlist) 
 
     private fun api(action: String?, vararg extra: Pair<String, String>): HttpUrl {
         val b = ("$base/player_api.php").toHttpUrlOrNull()?.newBuilder()
-            ?: throw ProviderException("The server address isn't valid")
+            ?: throw ProviderException(tr("The server address isn't valid"))
         b.addQueryParameter("username", playlist.user).addQueryParameter("password", playlist.pass)
         if (action != null) b.addQueryParameter("action", action)
         extra.forEach { (k, v) -> b.addQueryParameter(k, v) }
@@ -114,16 +115,16 @@ class XtreamApi(private val http: OkHttpClient, private val playlist: Playlist) 
         val res = try {
             http.newCall(Request.Builder().url(url).build()).execute()
         } catch (e: IOException) {
-            throw ProviderException("Can't reach the server (${e.message ?: e.javaClass.simpleName})")
+            throw ProviderException(tr("Can't reach the server (%s)", e.message ?: e.javaClass.simpleName))
         }
         if (!res.isSuccessful) {
             val code = res.code
             res.close()
             throw ProviderException(
                 when (code) {
-                    401, 403 -> "The provider refused this username and password (HTTP $code)"
-                    404 -> "This server has no Xtream API (HTTP 404)"
-                    else -> "The provider answered with an error (HTTP $code)"
+                    401, 403 -> tr("The provider refused this username and password (HTTP %d)", code)
+                    404 -> tr("This server has no Xtream API (HTTP 404)")
+                    else -> tr("The provider answered with an error (HTTP %d)", code)
                 }
             )
         }
@@ -134,8 +135,8 @@ class XtreamApi(private val http: OkHttpClient, private val playlist: Playlist) 
         val text = call(api(null)).use { it.body?.string().orEmpty() }
         val root = runCatching { json.parseToJsonElement(text) as? JsonObject }.getOrNull()
         val info = root?.get("user_info") as? JsonObject
-            ?: throw ProviderException("The server answered, but not like an Xtream provider")
-        if (info.int("auth") == 0) throw ProviderException("The provider refused this username and password")
+            ?: throw ProviderException(tr("The server answered, but not like an Xtream provider"))
+        if (info.int("auth") == 0) throw ProviderException(tr("The provider refused this username and password"))
         val formats = (info["allowed_output_formats"] as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
         return XtAccount(info.str("status") ?: "Active", info.int("max_connections"), formats)
@@ -150,7 +151,7 @@ class XtreamApi(private val http: OkHttpClient, private val playlist: Playlist) 
         val arr = runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull() ?: return emptyList()
         return arr.mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
-            XtCategory(o.str("category_id") ?: return@mapNotNull null, o.str("category_name") ?: "Unnamed")
+            XtCategory(o.str("category_id") ?: return@mapNotNull null, o.str("category_name") ?: tr("Unnamed"))
         }
     }
 
@@ -168,7 +169,7 @@ class XtreamApi(private val http: OkHttpClient, private val playlist: Playlist) 
                     }
                 }
             } catch (e: kotlinx.serialization.SerializationException) {
-                throw ProviderException("The provider sent a list Tuner can't read")
+                throw ProviderException(tr("The provider sent a list Tuner can't read"))
             }
             if (batch.isNotEmpty()) onBatch(batch)
         }
@@ -179,7 +180,7 @@ class XtreamApi(private val http: OkHttpClient, private val playlist: Playlist) 
         XtStream(
             id = id,
             num = o.int("num"),
-            name = o.str("name") ?: "Channel $id",
+            name = o.str("name") ?: tr("Channel %d", id),
             icon = o.str("stream_icon"),
             epgId = o.str("epg_channel_id"),
             categoryId = o.str("category_id"),
@@ -189,7 +190,7 @@ class XtreamApi(private val http: OkHttpClient, private val playlist: Playlist) 
 
     fun vodStreams(batchSize: Int = 500, onBatch: (List<XtMovie>) -> Unit) = streamList("get_vod_streams", batchSize, onBatch) { o ->
         val id = o.int("stream_id") ?: return@streamList null
-        val name = o.str("name") ?: "Movie $id"
+        val name = o.str("name") ?: tr("Movie %d", id)
         XtMovie(
             id, name, o.str("stream_icon"), o.str("category_id"), ratingOf(o.str("rating")),
             parseTitle(name).year ?: yearOf(o.str("year"), o.str("releaseDate"), o.str("release_date")),
@@ -199,7 +200,7 @@ class XtreamApi(private val http: OkHttpClient, private val playlist: Playlist) 
 
     fun seriesList(batchSize: Int = 500, onBatch: (List<XtSeries>) -> Unit) = streamList("get_series", batchSize, onBatch) { o ->
         val id = o.int("series_id") ?: return@streamList null
-        val name = o.str("name") ?: "Series $id"
+        val name = o.str("name") ?: tr("Series %d", id)
         XtSeries(
             id, name, o.str("cover"), o.str("category_id"), ratingOf(o.str("rating")),
             yearOf(o.str("releaseDate"), o.str("release_date"), o.str("year")) ?: parseTitle(name).year,
@@ -247,13 +248,13 @@ class XtreamApi(private val http: OkHttpClient, private val playlist: Playlist) 
                 val meta = o["info"] as? JsonObject
                 val num = o.int("episode_num") ?: (i + 1)
                 EpisodeInfo(
-                    epId, num, episodeTitle(o.str("title").orEmpty(), num), o.str("container_extension") ?: "mp4",
+                    epId, num, episodeTitle(o.str("title").orEmpty(), num, tr("Episode %d", num)), o.str("container_extension") ?: "mp4",
                     durationOf(meta?.int("duration_secs"), meta?.str("duration")), meta?.str("plot") ?: meta?.str("overview"), meta?.str("movie_image"),
                 )
             }.sortedBy { it.num }
             if (episodes.isEmpty()) return@mapNotNull null
             val number = key ?: (list.firstOrNull() as? JsonObject)?.int("season") ?: return@mapNotNull null
-            SeasonInfo(number, names[number]?.takeIf { it.isNotBlank() } ?: if (number == 0) "Specials" else "Season $number", episodes)
+            SeasonInfo(number, names[number]?.takeIf { it.isNotBlank() } ?: if (number == 0) tr("Specials") else tr("Season %d", number), episodes)
         }.sortedBy { if (it.number == 0) Int.MAX_VALUE else it.number }
         return SeriesInfo(info?.str("plot"), info?.str("cast"), info?.str("genre"), info?.firstImage("backdrop_path"), seasons)
     }
@@ -284,7 +285,7 @@ class XtreamApi(private val http: OkHttpClient, private val playlist: Playlist) 
             if (stop <= start) return@mapNotNull null
             XtProgramme(
                 start * 1000, stop * 1000,
-                decodeEpgText(o.str("title"), base64) ?: "No title",
+                decodeEpgText(o.str("title"), base64) ?: tr("No title"),
                 decodeEpgText(o.str("description"), base64),
             )
         }.sortedBy { it.start }
