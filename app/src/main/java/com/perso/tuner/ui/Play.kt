@@ -391,15 +391,15 @@ private fun OsdCard(
                 }
                 LiveBadge(badge, badgeColor)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 val buttons = app.osdButtons()
                 buttons.forEachIndexed { i, b ->
                     val focused = i == p.btn && !barFocused
                     Tint(focused, solid = true) {
                         Box(
-                            Modifier.size(48.dp).tap { app.setOsdBar(false); app.setOsdButton(i); app.key(Key.Ok) }.glow(focused, 999).panel(999).solidFocusFill(focused),
+                            Modifier.size(60.dp).tap { app.setOsdBar(false); app.setOsdButton(i); app.key(Key.Ok) }.glow(focused, 999).panel(999).solidFocusFill(focused),
                             contentAlignment = Alignment.Center,
-                        ) { Ic(b.icon, 22) }
+                        ) { Ic(b.icon, 28) }
                     }
                 }
                 // The buttons are icons alone; what the one in focus is, or stands at (the subtitles, the sound track), is said here.

@@ -255,6 +255,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         private set
     var glass by mutableStateOf(true)
         private set
+    var glassClear by mutableStateOf(true)
+        private set
     var autoUpdate by mutableStateOf(true)
         private set
     var glassBlur by mutableStateOf(1)
@@ -406,6 +408,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             showClock = repo.prefs.showClock
             motion = repo.prefs.motion
             glass = repo.prefs.glass
+            glassClear = repo.prefs.glassClear
             autoUpdate = repo.prefs.autoUpdate
             glassBlur = repo.prefs.glassBlur
             backdrop = repo.prefs.backdrop.coerceIn(0, BACKDROPS.size - 1)
@@ -1953,8 +1956,13 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                 SetRow(tr("Background colour"), tr("Automatic takes the colours of what is in focus (a match's two clubs, a poster), or pick one for every screen"), "value", tr(BACKDROP_HUES[backdropHue].first)) {
                     backdropHue = (backdropHue + 1) % BACKDROP_HUES.size; repo.prefs.backdropHue = backdropHue
                 }.takeIf { BACKDROPS[backdrop] != "Black" },
-                SetRow(tr("Panel style"), tr("Glass shows a blurred view of what is behind the panels. Solid is the lightest."), "value", tr(if (glass) "Glass" else "Solid")) {
-                    glass = !glass; repo.prefs.glass = glass
+                SetRow(
+                    tr("Panel style"), tr("Clear glass lets what is behind show through; frosted glass darkens it for easier reading; solid is the lightest for the TV."),
+                    "value", tr(if (!glass) "Solid" else if (glassClear) "Clear glass" else "Frosted glass"),
+                ) {
+                    // Clear glass, then frosted, then solid.
+                    if (!glass) { glass = true; glassClear = true } else if (glassClear) glassClear = false else glass = false
+                    repo.prefs.glass = glass; repo.prefs.glassClear = glassClear
                 },
                 SetRow(tr("Glass blur"), tr("How much the picture behind a panel is blurred"), "value", listOf(tr("Light"), tr("Medium"), tr("Strong"))[glassBlur.coerceIn(0, 2)]) {
                     glassBlur = (glassBlur + 1) % 3; repo.prefs.glassBlur = glassBlur

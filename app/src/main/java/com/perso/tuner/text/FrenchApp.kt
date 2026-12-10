@@ -121,7 +121,10 @@ internal val FR_APP: Map<String, String> = mapOf(
     "Background colour" to "Couleur d'arrière-plan",
     "Automatic takes the colours of what is in focus (a match's two clubs, a poster), or pick one for every screen" to
         "Automatique prend les couleurs de la sélection (les clubs d'un match, une affiche) ; ou choisissez-en une pour tout",
-    "Panel style" to "Style des panneaux", "Glass shows a blurred view of what is behind the panels. Solid is the lightest." to "Verre laisse voir, floutée, l'image derrière les panneaux. Opaque est le plus léger.",
+    "Panel style" to "Style des panneaux",
+    "Clear glass lets what is behind show through; frosted glass darkens it for easier reading; solid is the lightest for the TV." to
+        "Le verre clair laisse voir ce qui est derrière ; le verre dépoli l'assombrit pour mieux lire ; opaque est le plus léger.",
+    "Clear glass" to "Verre clair", "Frosted glass" to "Verre dépoli",
     "Glass" to "Verre", "Solid" to "Opaque",
     "Glass blur" to "Flou du verre", "How much the picture behind a panel is blurred" to "L'intensité du flou de l'image derrière un panneau",
     "Light" to "Léger", "Medium" to "Moyen", "Strong" to "Fort",

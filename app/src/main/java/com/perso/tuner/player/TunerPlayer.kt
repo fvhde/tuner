@@ -243,6 +243,9 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     private var everPlayed = false
     private var lastError: String? = null
     private var subtitlesChosen = false
+
+    /** The viewer picked a sound track by hand: whatever it is, it is theirs to keep. */
+    private var soundChosen = false
     private val badAudio = HashSet<String>()
 
     private var openTimer: Job? = null
@@ -337,6 +340,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         everPlayed = false
         lastError = null
         subtitlesChosen = false
+        soundChosen = false
         badAudio.clear()
         paused = false
         recovering = false
@@ -611,6 +615,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         override fun onTracksChanged(tracks: Tracks) {
             undecodablePicture(tracks)?.let { noPicture(it); return }
             if (!subtitlesChosen && tracks.groups.isNotEmpty()) { subtitlesChosen = true; chooseSubtitles(tracks) }
+            if (leaveDescription(tracks)) return
             refreshTracks(tracks)
         }
 
@@ -699,6 +704,24 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
             .setOverrideForType(TrackSelectionOverride(pick.mediaTrackGroup, 0)).build()
     }
 
+    /**
+     * French channels carry a track for blind viewers, a voice describing the picture over the sound, under
+     * the language code "qad". When a channel tags its ordinary sound "qaa" (original version) instead of
+     * "fra", nothing matches the viewer's language and the player may land on the description. Unless the
+     * viewer chose it, another track is taken: their language, else the original version, else the first.
+     */
+    private fun leaveDescription(tracks: Tracks): Boolean {
+        if (soundChosen) return false
+        val audio = groups(tracks, C.TRACK_TYPE_AUDIO)
+        val on = audio.firstOrNull { it.isSelected } ?: return false
+        if (on.getTrackFormat(0).language?.lowercase() != DESCRIPTION) return false
+        val others = audio.filter { it.getTrackFormat(0).language?.lowercase() != DESCRIPTION }
+        val next = others.firstOrNull { speaks(it.getTrackFormat(0), audioLanguage) } ?: others.firstOrNull { it.getTrackFormat(0).language?.lowercase() == ORIGINAL } ?: others.firstOrNull() ?: return false
+        Log.i(TAG, "leaving the audio description for ${next.getTrackFormat(0).language}")
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(next.mediaTrackGroup, 0)).build()
+        return true
+    }
+
     private fun audioFailed(error: PlaybackException): Boolean {
         val e = error as? ExoPlaybackException ?: return false
         return e.type == ExoPlaybackException.TYPE_RENDERER && MimeTypes.isAudio(e.rendererFormat?.sampleMimeType)
@@ -731,7 +754,12 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     /** "Français · 5.1", "English (forced)": the language (or the provider's own label) plus what tells two tracks apart. */
     private fun label(group: Tracks.Group, sound: Boolean): String? {
         val format = group.getTrackFormat(0)
-        val lang = format.language?.takeIf { it != "und" }?.let { Locale(it).getDisplayLanguage(Locale(it)) }?.takeIf { it.isNotBlank() }
+        // "qaa" and "qad" are not languages: broadcasters use them for the original version and for the audio description.
+        val lang = when (format.language?.lowercase()) {
+            ORIGINAL -> tr("Original version")
+            DESCRIPTION -> tr("Audio description")
+            else -> format.language?.takeIf { it != "und" }?.let { Locale(it).getDisplayLanguage(Locale(it)) }?.takeIf { it.isNotBlank() }
+        }
         val name = (lang ?: format.label?.takeIf { it.isNotBlank() })?.replaceFirstChar { it.uppercase() } ?: return null
         val extra = when {
             sound && format.channelCount >= 8 -> " · 7.1"
@@ -747,6 +775,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         val audio = groups(exo.currentTracks, C.TRACK_TYPE_AUDIO)
         if (audio.size < 2) return
         val next = audio[(audio.indexOfFirst { it.isSelected } + 1) % audio.size]
+        soundChosen = true
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setOverrideForType(TrackSelectionOverride(next.mediaTrackGroup, 0)).build()
     }
@@ -956,6 +985,8 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         /** How many seconds of readings the low point of what is in hand is taken over: longer than a provider's lumps are apart. */
         private const val LOW_POINT_SECONDS = 12
 
+        private const val ORIGINAL = "qaa"
+        private const val DESCRIPTION = "qad"
         private const val TAG = "TunerPlayer"
         private const val OPEN_TIMEOUT = 10_000L
     }

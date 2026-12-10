@@ -31,7 +31,7 @@ internal val FR_PLAYER = mapOf(
     "The stream is in a format Tuner can't read" to "Le flux est dans un format que Tuner ne lit pas",
     "This TV can't decode the stream (%s)" to "Ce téléviseur ne peut pas décoder le flux (%s)",
     // Tracks.
-    "Audio %d" to "Audio %d", "Subtitles %d" to "Sous-titres %d", "(forced)" to "(forcés)", "mono" to "mono", "stereo" to "stéréo", "unknown" to "inconnu",
+    "Audio %d" to "Audio %d", "Original version" to "Version originale", "Audio description" to "Audiodescription", "Subtitles %d" to "Sous-titres %d", "(forced)" to "(forcés)", "mono" to "mono", "stereo" to "stéréo", "unknown" to "inconnu",
     // The info panel.
     "Picture" to "Image", "%s a second" to "%s images/s", "picture|None" to "Aucune", "sound|None" to "Aucun",
     "Picture decoder" to "Décodeur image", "software" to "logiciel", "the TV's chip" to "puce du téléviseur",

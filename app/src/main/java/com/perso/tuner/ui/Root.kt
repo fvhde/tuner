@@ -87,6 +87,7 @@ fun TunerRoot(app: AppState) {
     val windowed = app.screen == Screen.Guide
     SideEffect {
         glass.on = app.glass
+        glass.clear = app.glassClear
         glass.radius = intArrayOf(2, 4, 8)[app.glassBlur.coerceIn(0, 2)]
         glass.videoIsBehind(video && !windowed)
     }

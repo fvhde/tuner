@@ -212,6 +212,11 @@ class Prefs(private val context: Context) {
         get() = sp.getBoolean("matchRate", true)
         set(v) = sp.edit().putBoolean("matchRate", v).apply()
 
+    /** Clear glass (true: barely tinted, told by its edge) or frosted (the darker pane). */
+    var glassClear: Boolean
+        get() = sp.getBoolean("glassClear", true)
+        set(v) = sp.edit().putBoolean("glassClear", v).apply()
+
     /** Xtream live streams: "ts" (MPEG-TS, works with most providers) or "m3u8" (HLS). */
     var liveFormat: String
         get() = sp.getString("liveFormat", "ts") ?: "ts"

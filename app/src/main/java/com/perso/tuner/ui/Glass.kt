@@ -54,6 +54,13 @@ class Glass {
     /** The "Panel style" setting: glass, or the plain solid panels. */
     var on by mutableStateOf(true)
 
+    /**
+     * Clear glass rather than frosted: the pane is barely tinted and what is behind it shows through,
+     * softened; it is its edge, thick and catching the light, that says it is glass (drawn by `panel`).
+     * Frosted is the darker pane, for whoever finds text hard to read on the clear one.
+     */
+    var clear by mutableStateOf(true)
+
     /** The "Glass blur" setting, as a blur radius on the 160-pixel-wide copy: 2 light, 4 medium, 8 strong. */
     @Volatile
     var radius = 4
@@ -106,7 +113,7 @@ class Glass {
         // With nothing blurred to show: over the soft placeholder art a light tint already reads as
         // glass; over sharp video it has to be dark to stay readable.
         if (now == null || stage == IntSize.Zero) {
-            drawRect(if (videoBehind) TINT.copy(alpha = PLAIN) else TINT.copy(alpha = CLEAR))
+            drawRect(TINT.copy(alpha = if (videoBehind) (if (clear) PLAIN_CLEAR else PLAIN) else if (clear) ART_CLEAR else CLEAR))
             return
         }
         val offset = IntOffset(-at.x.toInt(), -at.y.toInt())
@@ -115,8 +122,11 @@ class Glass {
         // Over video the blurred frame is not opaque: a little of the live picture comes through a dark
         // veil. The frame is always a few seconds old, so on a cut the panel reacts at once (through
         // the bleed) and the blur then eases over to the new scene, instead of sitting on stale colours.
-        val solidity = if (videoBehind) SOLIDITY else 1f
-        if (videoBehind) drawRect(TINT.copy(alpha = if (before == null) PLAIN + (VEIL - PLAIN) * t else VEIL))
+        // Clear glass lets half of the live picture through a light veil; frosted glass, about a seventh through a dark one.
+        val solidity = if (!videoBehind) 1f else if (clear) SOLIDITY_CLEAR else SOLIDITY
+        val veil = if (clear) VEIL_CLEAR else VEIL
+        val plain = if (clear) PLAIN_CLEAR else PLAIN
+        if (videoBehind) drawRect(TINT.copy(alpha = if (before == null) plain + (veil - plain) * t else veil))
         // Two translucent layers that add up to exactly `solidity` at every point of the cross-fade.
         val top = solidity * t
         if (before != null && t < 1f) drawImage(before, dstOffset = offset, dstSize = stage, alpha = solidity * (1 - t) / (1 - top), filterQuality = FilterQuality.Low)
@@ -133,13 +143,18 @@ class Glass {
         // not enough for an on-screen ticker behind a panel to fight with the panel's own text.
         private const val VEIL = .34f
         private const val SOLIDITY = .78f
+        // The clear pane: a light veil, half of the live picture through it, and over the menus' own art hardly a tint.
+        private const val PLAIN_CLEAR = .34f
+        private const val VEIL_CLEAR = .16f
+        private const val SOLIDITY_CLEAR = .5f
+        private const val ART_CLEAR = .16f
         const val W = 160
         const val H = 90
         // Near black and neutral: a tint with a colour of its own (it used to be a blue-grey) greys out whatever is behind it.
         private val TINT = Color(0xFF05070A)
 
         /** Two passes of a box blur, in place. On 14 400 pixels this takes about a millisecond. */
-        fun blur(bitmap: Bitmap, radius: Int) {
+        fun blur(bitmap: Bitmap, radius: Int, clear: Boolean = false) {
             val w = bitmap.width
             val h = bitmap.height
             val src = IntArray(w * h)
@@ -159,7 +174,8 @@ class Glass {
                 // The tint is heavier the brighter the picture is: dark and middling scenes keep more than half of
                 // their light (the pane reads as glass, not as a dark box), while a bright pitch or snow is
                 // held down to where white text still stands out on it.
-                val keep = 150 - (grey * 58 shr 8)
+                // (Clear glass keeps nearly all of it, and still takes the top off what is very bright.)
+                val keep = if (clear) 232 - (grey * 84 shr 8) else 150 - (grey * 58 shr 8)
                 r = r * keep shr 8; g = g * keep shr 8; b = b * keep shr 8
                 src[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
             }
@@ -190,14 +206,14 @@ class Glass {
         }
 
         /** A blurred thumbnail of a still image, cropped the way the page shows it (filling the screen, anchored to the top). */
-        suspend fun still(context: Context, url: String, radius: Int): Bitmap? = withContext(Dispatchers.IO) {
+        suspend fun still(context: Context, url: String, radius: Int, clear: Boolean = false): Bitmap? = withContext(Dispatchers.IO) {
             val request = ImageRequest.Builder(context).data(url).size(W * 2, H * 2).allowHardware(false).build()
             val source = (context.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap ?: return@withContext null
             val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
             val scale = maxOf(W.toFloat() / source.width, H.toFloat() / source.height)
             val w = source.width * scale
             Canvas(out).drawBitmap(source, null, RectF((W - w) / 2, 0f, (W + w) / 2, source.height * scale), Paint(Paint.FILTER_BITMAP_FLAG))
-            blur(out, radius)
+            blur(out, radius, clear)
             out
         }
     }
@@ -244,7 +260,7 @@ suspend fun captureVideo(view: SurfaceView, glass: Glass, lastInput: () -> Long)
                             if (result == PixelCopy.SUCCESS) {
                                 frame.eraseColor(android.graphics.Color.BLACK)
                                 Canvas(frame).drawBitmap(g, (Glass.W - gw) / 2f, (Glass.H - gh) / 2f, null)
-                                Glass.blur(frame, glass.radius)
+                                Glass.blur(frame, glass.radius, glass.clear)
                             }
                             if (cont.isActive) cont.resume(result == PixelCopy.SUCCESS)
                         }, handler)

@@ -159,7 +159,7 @@ fun Modifier.panel(radius: Int = 22, color: Color = T.Surface, border: Color = T
     if (color != T.Surface) return clip(shape).background(color).border(1.dp, border, shape)
     // A pane of glass: a soft shadow around it, the light it catches along its top edge, and a rim that is brighter at the top.
     val rim = Brush.verticalGradient(listOf(border.copy(alpha = (border.alpha * 3f).coerceAtMost(1f)), border.copy(alpha = border.alpha * .6f)))
-    return lift(radius).clip(shape).surface().border(1.dp, rim, shape)
+    return lift(radius).clip(shape).surface(radius).border(1.dp, rim, shape)
 }
 
 /** The shadow of a glass panel: three thin rings outside its edge, so that nothing is laid under the glass itself. */
@@ -209,17 +209,38 @@ fun Modifier.solidPanel(radius: Int, border: Color = Color.White.copy(alpha = .1
     background(T.Surface, RoundedCornerShape(radius.dp)).panel(radius, T.Surface, border)
 
 /** The panel material: frosted glass (see [Glass]) or, when that is switched off, the solid colour. */
-private fun Modifier.surface(): Modifier = composed {
+private fun Modifier.surface(radius: Int): Modifier = composed {
     val glass = LocalGlass.current
     if (glass == null || !glass.on) return@composed background(T.Surface)
     var at by remember { mutableStateOf(Offset.Zero) }
     onGloballyPositioned { at = it.positionInRoot() - glass.origin }.drawBehind {
         glass.draw(this, at)
-        // The light along the top edge.
-        // And a faint frost over the whole pane, so that over a dark scene it is still a pane and not a hole.
-        drawRect(Color.White.copy(alpha = .035f))
-        val reach = minOf(72.dp.toPx(), size.height * .6f)
-        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .10f), Color.Transparent), endY = reach), size = androidx.compose.ui.geometry.Size(size.width, reach))
+        // A faint frost over the whole pane, so that over a dark scene it is still a pane and not a hole.
+        drawRect(Color.White.copy(alpha = if (glass.clear) .06f else .035f))
+        if (!glass.clear) {
+            // Frosted: the light along the top edge.
+            val reach = minOf(72.dp.toPx(), size.height * .6f)
+            drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .10f), Color.Transparent), endY = reach), size = androidx.compose.ui.geometry.Size(size.width, reach))
+            return@drawBehind
+        }
+        // Clear glass is told by its edge. A thick pane bends the light at its rim: a soft band of light just
+        // inside the edge, and two bright glints where the light strikes it, at the top-left corner and,
+        // fainter, at the bottom-right one, with nothing along the sides between them.
+        val corner = minOf(radius.dp.toPx(), size.minDimension / 2)
+        fun ring(inset: Float, width: Float, brush: Brush) = drawRoundRect(
+            brush, Offset(inset, inset), androidx.compose.ui.geometry.Size(size.width - 2 * inset, size.height - 2 * inset),
+            androidx.compose.ui.geometry.CornerRadius(maxOf(0f, corner - inset)), style = androidx.compose.ui.graphics.drawscope.Stroke(width),
+        )
+        val band = minOf(7.dp.toPx(), size.minDimension / 5)
+        ring(band / 2, band, androidx.compose.ui.graphics.SolidColor(Color.White.copy(alpha = .07f)))
+        ring(band / 4, band / 2, androidx.compose.ui.graphics.SolidColor(Color.White.copy(alpha = .08f)))
+        // (Gentler on a small pane: a row of buttons each outlined in white would shout.)
+        val small = size.minDimension < 72.dp.toPx()
+        val glint = Brush.linearGradient(
+            0f to Color.White.copy(alpha = if (small) .62f else .85f), .22f to Color.White.copy(alpha = .10f), .70f to Color.White.copy(alpha = .06f), 1f to Color.White.copy(alpha = if (small) .34f else .5f),
+            start = Offset.Zero, end = Offset(size.width, size.height),
+        )
+        ring(.75.dp.toPx(), 1.5.dp.toPx(), glint)
     }
 }
 

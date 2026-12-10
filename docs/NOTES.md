@@ -129,6 +129,13 @@ schedule, and the first sessions are slower. `./gradlew testDebugUnitTest` runs 
 - **The playback bar floats**: no card. A shade rises from the bottom edge, and on it sit the title,
   a thin progress line and a row of round glass buttons that are icons alone; what the one in focus
   is, or stands at (subtitles, sound track), is written at the right end of the row.
+- **Clear glass** is the default panel style (Settings › Appearance › Panel style: clear, frosted,
+  solid). The owner showed a phone's lock-screen player as the look to aim for: a pane that is hardly
+  tinted, with what is behind it showing through, and an edge that is thick and catches the light.
+  So the clear pane lets half of the live picture through a light veil (`Glass.draw`), and
+  `Modifier.panel` draws its edge: a soft band of light inside the rim and two glints, at the
+  top-left corner and, fainter, at the bottom-right. Frosted is the earlier, darker pane, kept for
+  whoever finds text hard to read over a busy picture.
 - **The glass is lighter where it can be** (`Glass.blur`): its tint grows with the brightness of the
   picture, so dark and middling scenes keep over half their light and the pane reads as glass, while
   a bright pitch is still held down far enough for white text. A faint frost over every pane keeps

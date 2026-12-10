@@ -189,7 +189,7 @@ private fun Backdrop(app: AppState, url: String?, seed: String, scrim: Brush) {
     val owner = remember { Any() }
     val blur = app.glassBlur
     LaunchedEffect(url, glass?.on, blur) {
-        if (glass != null && glass.on && !url.isNullOrBlank()) Glass.still(context, url, glass.radius)?.let { glass.show(owner, it, 300) }
+        if (glass != null && glass.on && !url.isNullOrBlank()) Glass.still(context, url, glass.radius, glass.clear)?.let { glass.show(owner, it, 300) }
     }
     DisposableEffect(Unit) { onDispose { glass?.clear(owner) } }
     Box(Modifier.fillMaxSize().bleed().thumb(hueOf(seed))) {
