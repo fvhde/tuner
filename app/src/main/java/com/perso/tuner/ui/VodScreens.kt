@@ -95,6 +95,23 @@ fun Poster(name: String, url: String?, focused: Boolean, width: Int, height: Int
 
 // ------------------------------------------------------------------ Movies / Series
 
+/**
+ * One of the controls above the posters (the order, the language version): its name, small, and the
+ * value it holds. OK on it, or a tap, moves it to its next value.
+ */
+@Composable
+private fun Chooser(label: String, value: String, focused: Boolean, onTap: () -> Unit) {
+    Tint(focused) {
+        Row(
+            Modifier.padding(start = 8.dp).tap(onTap).glow(focused, 999).panel(999).focusFill(focused).padding(horizontal = 14.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Tx(label, 15, color = LocalSub.current)
+            Tx(value, 16, 800)
+        }
+    }
+}
+
 @Composable
 fun BrowseScreen(app: AppState, isMovies: Boolean) {
     val vod = app.vod
@@ -102,6 +119,7 @@ fun BrowseScreen(app: AppState, isMovies: Boolean) {
     val shelves = vod.shelves(isMovies)
     val items = vod.items(isMovies)
     val shelf = shelves.getOrNull(st.tree)
+    val loading = vod.loading(isMovies)
     var cols by remember { mutableIntStateOf(vod.cols) }
     val density = LocalDensity.current.density
     SideEffect { vod.cols = cols }
@@ -121,12 +139,16 @@ fun BrowseScreen(app: AppState, isMovies: Boolean) {
             Row(Modifier.fillMaxWidth().height(42.dp).padding(start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Tx(tr(if (isMovies) "Movies" else "Series"), 24, 800)
                 Tx("  ›  ${shelf?.name.orEmpty()}", 20, 700, text(.85f), Modifier.weight(1f))
+                // How the folder is shown, between its name and its size: ▲ from the first row of posters gets here.
+                vod.controls(isMovies, shelf).forEachIndexed { i, c ->
+                    Chooser(c.label, c.value, st.z == "bar" && st.bar == i && app.dock == null) { vod.tapControl(isMovies, i) }
+                }
                 Tx(
                     when {
-                        vod.loading -> tr("Loading…")
+                        loading -> tr("Loading…")
                         app.repo.vodSync.running -> tr("Still downloading the catalogue…")
                         else -> plural(items.size, "%d title", "%d titles")
-                    }, 15, color = text(.8f),
+                    }, 15, color = text(.8f), modifier = Modifier.padding(start = 14.dp),
                 )
             }
             val rows = (items.size + cols - 1) / cols
@@ -141,7 +163,7 @@ fun BrowseScreen(app: AppState, isMovies: Boolean) {
                     }
                 }
             }
-            if (items.isEmpty() && !vod.loading) {
+            if (items.isEmpty() && !loading) {
                 Tx(tr(if (app.repo.vodSync.running) "The catalogue is still downloading. It will show up here in a moment." else "Nothing in this folder."), 17, color = text(.85f), modifier = Modifier.padding(start = 14.dp))
             }
             Spacer(Modifier.weight(1f))
@@ -150,7 +172,9 @@ fun BrowseScreen(app: AppState, isMovies: Boolean) {
                 val t = remember(focus.name) { parseTitle(focus.name) }
                 Column(Modifier.height(64.dp).padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Tx(t.name, 24, 800)
-                    Tx(listOfNotNull(focus.year ?: t.year, focus.rating?.let { "★ ${"%.1f".format(Lang.locale, it)}" }).plus(t.tags).joinToString(" · "), 16, color = text(.88f))
+                    // A film that exists in several copies says so; which ones is on its page.
+                    val versions = if (focus.copies > 1) listOf(plural(focus.copies, "%d version", "%d versions")) else t.tags
+                    Tx(listOfNotNull(focus.year ?: t.year, focus.rating?.let { "★ ${"%.1f".format(Lang.locale, it)}" }).plus(versions).joinToString(" · "), 16, color = text(.88f))
                 }
             } else Spacer(Modifier.height(64.dp))
         }
@@ -199,6 +223,29 @@ private fun DetailButtons(buttons: List<DetailButton>, focus: Int, onTap: (Int) 
 
 // ------------------------------------------------------------------ Movie details
 
+/**
+ * The copies of a film the provider lists several times ("FHD · MULTI", "4K · MULTI"…), the one on
+ * the page marked. Three at a time, as the seasons of a series are shown four at a time.
+ */
+@Composable
+private fun VersionTabs(labels: List<String>, chosen: Int, focused: Boolean, onTap: (Int) -> Unit) {
+    val first = windowTop(chosen, labels.size, 3, lead = 1)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Tx(tr("Version"), 16, color = text(.75f), modifier = Modifier.width(90.dp))
+        if (first > 0) Ic(Icons.ChevronLeft, 20, text(.7f))
+        for (i in first until minOf(labels.size, first + 3)) {
+            val selected = chosen == i
+            val focus = focused && selected
+            Tint(focus) {
+                Box(Modifier.tap { onTap(i) }.glow(focus, 999).accentPill(selected, 999).round(999, fill(focus, if (selected) white(.10f) else white(.06f))).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Tx(labels[i], 16, 700)
+                }
+            }
+        }
+        if (first + 3 < labels.size) Ic(Icons.ChevronRight, 20, text(.7f))
+    }
+}
+
 @Composable
 fun MovieDetailScreen(app: AppState) {
     val vod = app.vod
@@ -225,6 +272,7 @@ fun MovieDetailScreen(app: AppState) {
             if (!info?.director.isNullOrBlank()) Row { Tx(tr("Director"), 16, color = text(.75f), modifier = Modifier.width(96.dp)); Tx(info!!.director!!, 16) }
             if (!info?.cast.isNullOrBlank()) Row { Tx(tr("Cast"), 16, color = text(.75f), modifier = Modifier.width(96.dp)); Tx(info!!.cast!!, 16, maxLines = 2, lineHeight = 1.4f) }
         }
+        if (vod.versions.size > 1) VersionTabs(vod.versions.map { it.label }, d.v, d.z == "ver", vod::tapVersion)
         vod.movieProgress?.let { p ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Bar(p.fraction, 5, white(.22f), modifier = Modifier.width(180.dp))

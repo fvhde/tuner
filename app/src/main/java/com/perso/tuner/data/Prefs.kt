@@ -217,6 +217,23 @@ class Prefs(private val context: Context) {
         get() = sp.getString("liveFormat", "ts") ?: "ts"
         set(v) = sp.edit().putString("liveFormat", v).apply()
 
+    /**
+     * How Movies and Series show a provider folder, each screen its own: the order (a [CatalogueSort]
+     * code) and the language version kept ("VF", "MULTI"…, empty for all of them).
+     */
+    var movieSort: String
+        get() = sp.getString("movieSort", "").orEmpty()
+        set(v) = sp.edit().putString("movieSort", v).apply()
+    var movieVersion: String
+        get() = sp.getString("movieVersion", "").orEmpty()
+        set(v) = sp.edit().putString("movieVersion", v).apply()
+    var seriesSort: String
+        get() = sp.getString("seriesSort", "").orEmpty()
+        set(v) = sp.edit().putString("seriesSort", v).apply()
+    var seriesVersion: String
+        get() = sp.getString("seriesVersion", "").orEmpty()
+        set(v) = sp.edit().putString("seriesVersion", v).apply()
+
     private companion object {
         const val SECURE_FILE = "tuner_secure"
     }

@@ -81,6 +81,12 @@ android {
     }
 }
 
+// Room writes each version of the database's layout to app/schemas: the migration test builds the
+// old database from the previous file and compares what the migration leaves with the new one.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -107,6 +113,8 @@ dependencies {
     testImplementation(libs.junit)
     // A real XmlPullParser for the guide-file tests: the one in android.jar is a stub off the device.
     testImplementation("net.sf.kxml:kxml2:2.3.0")
+    // A real SQLite for the tests of the database's migration and of the listings' SQL.
+    testImplementation("org.xerial:sqlite-jdbc:3.46.1.3")
 }
 
 // The unit tests read texts in English whatever the language of the machine they run on (the app's

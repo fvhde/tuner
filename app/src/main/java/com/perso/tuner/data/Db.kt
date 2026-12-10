@@ -1,6 +1,7 @@
 package com.perso.tuner.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -9,8 +10,12 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.RawQuery
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteQuery
 
 /** A provider folder ("category" in Xtream, `group-title` in M3U). The key survives a playlist update. */
 @Entity(tableName = "category")
@@ -77,8 +82,16 @@ data class FolderItem(
     val sort: Long,
 )
 
-/** A film from the provider's video-on-demand catalogue. Details (plot, cast…) are fetched when it is opened. */
-@Entity(tableName = "movie", indices = [Index("categoryKey"), Index("added")])
+/**
+ * A film from the provider's video-on-demand catalogue. Details (plot, cast…) are fetched when it is opened.
+ *
+ * The last three columns are worked out from the name when the film is stored (see [catalogueKeys]), so
+ * that a folder of thousands is sorted, filtered and grouped by the database, not while browsing:
+ * [sortTitle] is the title without tags, case or accents ("" until it has been worked out, for a film
+ * stored by an older version); [lang] the language version ("VF", "MULTI"…, "" when the name gives none);
+ * [groupKey] what the copies of one film share (null: the film stands alone).
+ */
+@Entity(tableName = "movie", indices = [Index("categoryKey"), Index("added"), Index("groupKey")])
 data class Movie(
     @PrimaryKey val id: Int,
     val name: String,
@@ -89,8 +102,12 @@ data class Movie(
     val ext: String,
     val added: Long,
     val sort: Int,
+    @ColumnInfo(defaultValue = "") val sortTitle: String = "",
+    @ColumnInfo(defaultValue = "") val lang: String = "",
+    val groupKey: String? = null,
 )
 
+/** A series. [sortTitle] and [lang] are as for a [Movie]; the versions of a series stay separate entries. */
 @Entity(tableName = "series", indices = [Index("categoryKey"), Index("added")])
 data class Series(
     @PrimaryKey val id: Int,
@@ -103,6 +120,8 @@ data class Series(
     val genre: String?,
     val added: Long,
     val sort: Int,
+    @ColumnInfo(defaultValue = "") val sortTitle: String = "",
+    @ColumnInfo(defaultValue = "") val lang: String = "",
 )
 
 /**
@@ -128,30 +147,57 @@ data class Progress(
     val finished: Boolean get() = duration > 0 && position >= duration * 0.94
 }
 
-/** What a poster grid needs, for movies and series alike. */
-data class PosterItem(val id: Int, val name: String, val poster: String?, val rating: Float?, val year: String?)
+/**
+ * What a poster grid needs, for movies and series alike. A film that exists in several copies is one
+ * entry of a listing: [copies] says how many it stands for, [groupKey] is what they share.
+ */
+data class PosterItem(val id: Int, val name: String, val poster: String?, val rating: Float?, val year: String?, val copies: Int = 1, val groupKey: String? = null)
 
-data class KeyCount(val key: String, val n: Int)
+/** A folder's size: [n] entries as the provider lists them, [titles] once the copies of one film count as one. */
+data class KeyCount(val key: String, val n: Int, val titles: Int)
+
+/** A title that still waits for its sort title, language and grouping key. */
+data class Unkeyed(val id: Int, val name: String, val year: String?)
+
+/** The columns of a [PosterItem] for an entry that stands for itself. */
+const val MOVIE_POSTER = "id, name, poster, rating, year, 1 AS copies, groupKey"
+const val SERIES_POSTER = "id, name, poster, rating, year, 1 AS copies, NULL AS groupKey"
 
 @Dao
 interface TunerDao {
-    @Query("SELECT id, name, poster, rating, year FROM movie WHERE categoryKey = :cat ORDER BY sort")
-    suspend fun moviesIn(cat: String): List<PosterItem>
+    /** A listing whose order, filter and grouping are chosen while browsing: see [listingSql] and its neighbours. */
+    @RawQuery
+    suspend fun posters(query: SupportSQLiteQuery): List<PosterItem>
 
-    @Query("SELECT id, name, poster, rating, year FROM movie ORDER BY added DESC, sort LIMIT :limit")
-    suspend fun recentMovies(limit: Int): List<PosterItem>
-
-    @Query("SELECT id, name, poster, rating, year FROM movie WHERE id IN (:ids)")
+    @Query("SELECT " + MOVIE_POSTER + " FROM movie WHERE id IN (:ids)")
     suspend fun moviesById(ids: List<Int>): List<PosterItem>
 
-    @Query("SELECT id, name, poster, rating, year FROM movie WHERE name LIKE :q ORDER BY name LIMIT :limit")
+    @Query("SELECT " + MOVIE_POSTER + " FROM movie WHERE name LIKE :q ORDER BY name LIMIT :limit")
     suspend fun searchMovies(q: String, limit: Int): List<PosterItem>
 
     @Query("SELECT * FROM movie WHERE id = :id")
     suspend fun movie(id: Int): Movie?
 
-    @Query("SELECT categoryKey AS `key`, COUNT(*) AS n FROM movie GROUP BY categoryKey")
+    /** Every copy of one film, whatever folder it is in. */
+    @Query("SELECT * FROM movie WHERE groupKey = :groupKey")
+    suspend fun movieCopies(groupKey: String): List<Movie>
+
+    /** The ids of a film's copies, its own included; nothing for a film that stands alone. */
+    @Query("SELECT id FROM movie WHERE groupKey = (SELECT groupKey FROM movie WHERE id = :id)")
+    suspend fun movieCopyIds(id: Int): List<Int>
+
+    @Query("SELECT categoryKey AS `key`, COUNT(*) AS n, COUNT(DISTINCT " + FILM + ") AS titles FROM movie GROUP BY categoryKey")
     suspend fun movieCounts(): List<KeyCount>
+
+    @Query("SELECT DISTINCT lang FROM movie WHERE categoryKey = :cat AND lang != ''")
+    suspend fun movieLangs(cat: String): List<String>
+
+    @Query("SELECT id, name, year FROM movie WHERE sortTitle = '' AND id > :after ORDER BY id LIMIT :limit")
+    suspend fun unkeyedMovies(after: Int, limit: Int): List<Unkeyed>
+
+    /** Only for a film still without its keys: one the provider's list has just replaced already has them. */
+    @Query("UPDATE movie SET sortTitle = :sortTitle, lang = :lang, groupKey = :groupKey WHERE id = :id AND sortTitle = ''")
+    suspend fun keyMovie(id: Int, sortTitle: String, lang: String, groupKey: String?)
 
     /** Blocking on purpose: called from inside the streaming download, one short write per batch. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -166,23 +212,29 @@ interface TunerDao {
     @Query("DELETE FROM movie WHERE id IN (:ids)")
     suspend fun deleteMoviesById(ids: List<Int>)
 
-    @Query("SELECT id, name, poster, rating, year FROM series WHERE categoryKey = :cat ORDER BY sort")
-    suspend fun seriesIn(cat: String): List<PosterItem>
-
-    @Query("SELECT id, name, poster, rating, year FROM series ORDER BY added DESC, sort LIMIT :limit")
+    @Query("SELECT " + SERIES_POSTER + " FROM series ORDER BY added DESC, sort LIMIT :limit")
     suspend fun recentSeries(limit: Int): List<PosterItem>
 
-    @Query("SELECT id, name, poster, rating, year FROM series WHERE id IN (:ids)")
+    @Query("SELECT " + SERIES_POSTER + " FROM series WHERE id IN (:ids)")
     suspend fun seriesById(ids: List<Int>): List<PosterItem>
 
-    @Query("SELECT id, name, poster, rating, year FROM series WHERE name LIKE :q ORDER BY name LIMIT :limit")
+    @Query("SELECT " + SERIES_POSTER + " FROM series WHERE name LIKE :q ORDER BY name LIMIT :limit")
     suspend fun searchSeries(q: String, limit: Int): List<PosterItem>
 
     @Query("SELECT * FROM series WHERE id = :id")
     suspend fun series(id: Int): Series?
 
-    @Query("SELECT categoryKey AS `key`, COUNT(*) AS n FROM series GROUP BY categoryKey")
+    @Query("SELECT categoryKey AS `key`, COUNT(*) AS n, COUNT(*) AS titles FROM series GROUP BY categoryKey")
     suspend fun seriesCounts(): List<KeyCount>
+
+    @Query("SELECT DISTINCT lang FROM series WHERE categoryKey = :cat AND lang != ''")
+    suspend fun seriesLangs(cat: String): List<String>
+
+    @Query("SELECT id, name, year FROM series WHERE sortTitle = '' AND id > :after ORDER BY id LIMIT :limit")
+    suspend fun unkeyedSeries(after: Int, limit: Int): List<Unkeyed>
+
+    @Query("UPDATE series SET sortTitle = :sortTitle, lang = :lang WHERE id = :id AND sortTitle = ''")
+    suspend fun keySeries(id: Int, sortTitle: String, lang: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertSeries(list: List<Series>)
@@ -201,6 +253,9 @@ interface TunerDao {
 
     @Query("SELECT * FROM progress WHERE `key` = :key")
     suspend fun progress(key: String): Progress?
+
+    @Query("SELECT * FROM progress WHERE `key` IN (:keys)")
+    suspend fun progressOf(keys: List<String>): List<Progress>
 
     @Query("SELECT * FROM progress WHERE kind = 'episode' AND parentId = :seriesId")
     suspend fun episodeProgress(seriesId: Int): List<Progress>
@@ -286,24 +341,49 @@ interface TunerDao {
 
 @Database(
     entities = [Category::class, Channel::class, Programme::class, Folder::class, FolderItem::class, Movie::class, Series::class, Progress::class, EpgState::class],
-    version = 3,
-    exportSchema = false,
+    version = 4,
+    exportSchema = true,
 )
 abstract class TunerDb : RoomDatabase() {
     abstract fun dao(): TunerDao
 
     companion object {
         /** Adds the guide bookkeeping table without touching channels, folders or watch progress. */
-        private val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
-            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `epg_state` (`channelKey` TEXT NOT NULL, `shortAt` INTEGER NOT NULL, `deepAt` INTEGER NOT NULL, PRIMARY KEY(`channelKey`))")
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) = MIGRATION_3_4_SQL.forEach(db::execSQL)
+        }
+
         fun open(context: Context): TunerDb =
             Room.databaseBuilder(context, TunerDb::class.java, "tuner.db")
-                .addMigrations(MIGRATION_2_3)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigration()
                 .build()
     }
 }
+
+/**
+ * Version 3 to 4: the columns the film and series listings are sorted, filtered and grouped by.
+ *
+ * It only adds columns and an index, so every row of every table stays as it is, and it takes no
+ * time: nothing is rewritten. The new columns start empty; `Repo.keyCatalogue` fills them in the
+ * background after launch for the titles already stored (working them out needs [parseTitle], which
+ * SQL can't do), and the listings treat a title that still waits as one without a language that
+ * stands alone.
+ *
+ * Kept as plain statements so that a test can run them on a real SQLite file (MigrationTest): Room
+ * refuses to open a database whose layout isn't exactly the one the entities describe.
+ */
+internal val MIGRATION_3_4_SQL = listOf(
+    "ALTER TABLE `movie` ADD COLUMN `sortTitle` TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE `movie` ADD COLUMN `lang` TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE `movie` ADD COLUMN `groupKey` TEXT",
+    "CREATE INDEX IF NOT EXISTS `index_movie_groupKey` ON `movie` (`groupKey`)",
+    "ALTER TABLE `series` ADD COLUMN `sortTitle` TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE `series` ADD COLUMN `lang` TEXT NOT NULL DEFAULT ''",
+)
