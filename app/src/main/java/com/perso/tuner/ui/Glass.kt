@@ -92,13 +92,18 @@ class Glass {
     private val mix = Animatable(1f)
 
     /** Cross-fades to a new blurred frame. [by] identifies who supplies frames, so a screen that is leaving can't wipe its successor's. */
-    suspend fun show(by: Any, frame: Bitmap, fadeMillis: Int) {
+    /**
+     * [steady]: the change is spread evenly over the whole time rather than eased in and out. An eased
+     * fade every few seconds is an event the eye catches (the pane "readjusting"); a pane that is always
+     * drifting a little towards the picture behind it is just glass.
+     */
+    suspend fun show(by: Any, frame: Bitmap, fadeMillis: Int, steady: Boolean = false) {
         previous = if (owner === by) current else null
         owner = by
         if (by === VIDEO) videoFrameAt = System.currentTimeMillis()
         current = frame.asImageBitmap()
         mix.snapTo(0f)
-        mix.animateTo(1f, tween(fadeMillis, easing = FastOutSlowInEasing))
+        mix.animateTo(1f, tween(fadeMillis, easing = if (steady) androidx.compose.animation.core.LinearEasing else FastOutSlowInEasing))
     }
 
     fun clear(by: Any) {
@@ -183,6 +188,29 @@ class Glass {
             bitmap.setPixels(src, 0, w, 0, 0, w, h)
         }
 
+        /**
+         * Moves [frame] only part of the way from [last] (what the panes show now) to what was just read:
+         * [share] hundredths of it. With the steady fade, a change of scene then reaches the glass as a slow
+         * drift of colour over a few seconds, with no moment at which it can be seen to happen.
+         */
+        fun settle(frame: Bitmap, last: Bitmap, share: Int) {
+            if (frame.width != last.width || frame.height != last.height) return
+            val n = frame.width * frame.height
+            val a = IntArray(n)
+            val b = IntArray(n)
+            frame.getPixels(a, 0, frame.width, 0, 0, frame.width, frame.height)
+            last.getPixels(b, 0, frame.width, 0, 0, frame.width, frame.height)
+            val keep = 100 - share
+            for (i in 0 until n) {
+                val p = a[i]; val q = b[i]
+                val r = ((p shr 16 and 0xFF) * share + (q shr 16 and 0xFF) * keep) / 100
+                val g = ((p shr 8 and 0xFF) * share + (q shr 8 and 0xFF) * keep) / 100
+                val bl = ((p and 0xFF) * share + (q and 0xFF) * keep) / 100
+                a[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or bl
+            }
+            frame.setPixels(a, 0, frame.width, 0, 0, frame.width, frame.height)
+        }
+
         private fun boxPass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
             val lines = if (horizontal) h else w
             val length = if (horizontal) w else h
@@ -237,6 +265,7 @@ suspend fun captureVideo(view: SurfaceView, glass: Glass, lastInput: () -> Long)
     // Three buffers: the two on screen (cross-fading) and the one being filled.
     val pool = Array(3) { Bitmap.createBitmap(Glass.W, Glass.H, Bitmap.Config.ARGB_8888) }
     var grab: Bitmap? = null
+    var shown: Bitmap? = null
     var n = 0
     var failures = 0
     var spent = 0L
@@ -262,6 +291,7 @@ suspend fun captureVideo(view: SurfaceView, glass: Glass, lastInput: () -> Long)
                                 frame.eraseColor(android.graphics.Color.BLACK)
                                 Canvas(frame).drawBitmap(g, (Glass.W - gw) / 2f, (Glass.H - gh) / 2f, null)
                                 Glass.blur(frame, glass.radius, glass.clear)
+                                shown?.let { Glass.settle(frame, it, SHARE) }
                             }
                             if (cont.isActive) cont.resume(result == PixelCopy.SUCCESS)
                         }, handler)
@@ -274,7 +304,11 @@ suspend fun captureVideo(view: SurfaceView, glass: Glass, lastInput: () -> Long)
                     failures = 0
                     spent += System.currentTimeMillis() - started
                     if (n % 40 == 0) { android.util.Log.d("Glass", "video frame grab: ${spent / 40} ms on average"); spent = 0 }
-                    kotlinx.coroutines.CoroutineScope(coroutineContext).launch { glass.show(owner, frame, FADE) }
+                    // The first reading comes in quickly (there was only a plain tint); after that the glass never
+                    // stops moving: each reading is faded in evenly over the whole time until the next one.
+                    val first = shown == null
+                    shown = frame
+                    kotlinx.coroutines.CoroutineScope(coroutineContext).launch { glass.show(owner, frame, if (first) FIRST_FADE else (PERIOD - 100).toInt(), steady = !first) }
                 } else if (++failures > 5) {
                     // Some TVs put video on a plane that can't be read back: give up, panels fall back to a plain tint.
                     android.util.Log.w("Glass", "this device can't read video frames back; panels use a plain tint")
@@ -291,4 +325,7 @@ suspend fun captureVideo(view: SurfaceView, glass: Glass, lastInput: () -> Long)
 
 private const val QUIET = 500L
 private const val PERIOD = 3000L
-private const val FADE = 1400
+private const val FIRST_FADE = 500
+
+/** How far, in hundredths, the glass moves towards each new reading of the picture. */
+private const val SHARE = 62
