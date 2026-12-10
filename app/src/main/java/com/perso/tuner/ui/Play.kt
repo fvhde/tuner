@@ -185,7 +185,7 @@ private fun InfoPanel(app: AppState) {
         tr("Sound") to listOfNotNull(i.sound, i.soundLanguage).joinToString(" · ").ifEmpty { trc("sound", "None") },
         i.soundDecoder?.let { tr("Sound decoder") to it },
         tr("Stream") to listOfNotNull(i.container, i.megabits.takeIf { it > 0f }?.let { tr("%s Mbit/s arriving", "%.1f".format(Lang.locale, it)) }).joinToString(" · ").ifEmpty { "—" },
-        tr("Buffer") to tr("%s s in hand", "%.1f".format(Lang.locale, i.bufferMs / 1000f)),
+        tr("Buffer") to tr("%s s in hand", "%.1f".format(Lang.locale, i.bufferMs / 1000f)) + if (i.catchingUp) " · " + tr("catching up with live") else "",
         tr("Dropped frames") to i.dropped.toString(),
         (tr("Screen") to "${hz(screen)} Hz" + if (i.frameRate > 0f) " · " + tr(if (showsEvenly(screen, i.frameRate)) "in step with the video" else "not in step with the video") else "").takeIf { screen > 0f },
         (tr("Sound delay") to app.soundDelayLabel()).takeIf { app.soundDelay != 0 },

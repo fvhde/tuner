@@ -105,7 +105,7 @@ class FrenchTest {
     fun `the names the code tells things apart by are translated where they are drawn`() {
         val names = listOf(
             "Home", "Football", "Channels", "Movies", "Series", "Guide", "Search", "Settings",
-            "Playlist", "Folders", "Playback", "Appearance", "About", "Matches", "Tables", "Top scorers",
+            "Playlist", "Folders", "Playback", "Appearance", "About", "Matches", "Tables", "Top scorers", "My teams",
             "Summary", "Stats", "Line-ups", "Players", "Form", "Glow", "Aurora", "Gradient", "Horizon", "Plain", "Black",
             "Automatic", "Blue", "Teal", "Green", "Amber", "Red", "Pink", "Violet",
         )

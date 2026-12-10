@@ -192,6 +192,21 @@ class Prefs(private val context: Context) {
         get() = sp.getInt("soundDelay", 0)
         set(v) = sp.edit().putInt("soundDelay", v).apply()
 
+    /** Live TV played a little faster after a channel opens, to get near the newest picture the provider has sent. */
+    var closeToLive: Boolean
+        get() = sp.getBoolean("closeToLive", false)
+        set(v) = sp.edit().putBoolean("closeToLive", v).apply()
+
+    /** Voices lifted and loud passages held down. */
+    var nightSound: Boolean
+        get() = sp.getBoolean("nightSound", false)
+        set(v) = sp.edit().putBoolean("nightSound", v).apply()
+
+    /** The shape the viewer chose for a channel's picture, where it isn't the one the stream declares: "key=mode" lines ("vod" for films). */
+    var pictureModes: String
+        get() = sp.getString("pictureModes", "").orEmpty()
+        set(v) = sp.edit().putString("pictureModes", v).apply()
+
     /** Switch the screen to the rhythm of what is playing (50 Hz for French TV, 24 for films) when it offers one. */
     var matchRate: Boolean
         get() = sp.getBoolean("matchRate", true)

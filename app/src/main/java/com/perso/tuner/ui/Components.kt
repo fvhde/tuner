@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -70,7 +72,7 @@ fun minutesLabel(millis: Long): String {
  * picture are handed to [Glass] for the panels on top.
  */
 @Composable
-fun VideoSurface(player: TunerPlayer, frost: Boolean, window: Boolean = false, lastInput: () -> Long) {
+fun VideoSurface(player: TunerPlayer, frost: Boolean, window: Boolean = false, shape: Int = 0, lastInput: () -> Long) {
     val glass = LocalGlass.current
     var view by remember { mutableStateOf<SurfaceView?>(null) }
     LaunchedEffect(view, frost, glass) {
@@ -79,8 +81,17 @@ fun VideoSurface(player: TunerPlayer, frost: Boolean, window: Boolean = false, l
     }
     // The guide shows the picture in the small window at its top-left corner (see GuideScreen); everywhere else it fills the screen.
     val frame = if (window) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(start = 20.dp, top = 20.dp).size(GUIDE_PREVIEW_WIDTH.dp, GUIDE_PREVIEW_HEIGHT.dp) else Modifier.fillMaxSize()
-    Box(frame.background(Color.Black), contentAlignment = Alignment.Center) {
-        val aspect = player.aspect
+    BoxWithConstraints(frame.background(Color.Black), contentAlignment = Alignment.Center) {
+        // The shape the viewer asked for where the stream's own isn't wanted (see PICTURE_MODES). The guide's small window always shows the whole picture.
+        val asked = if (window) 0 else shape
+        val aspect = when (asked) { 2 -> 16f / 9f; 3 -> 4f / 3f; else -> player.aspect }
+        val screen = maxWidth / maxHeight
+        val size = when {
+            aspect <= 0f -> Modifier.fillMaxSize()
+            // Filling the screen: the picture keeps its shape and grows until no bar is left; what sticks out is beyond the screen's edge.
+            asked == 1 -> if (aspect > screen) Modifier.requiredSize(maxHeight * aspect, maxHeight) else Modifier.requiredSize(maxWidth, maxWidth / aspect)
+            else -> Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 16f / 9f)
+        }
         AndroidView(
             factory = { context ->
                 SurfaceView(context).also { v ->
@@ -91,7 +102,7 @@ fun VideoSurface(player: TunerPlayer, frost: Boolean, window: Boolean = false, l
                 }
             },
             onRelease = { player.exo.clearVideoSurfaceView(it); player.freshSurface = null; view = null },
-            modifier = if (aspect > 0f) Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 16f / 9f) else Modifier.fillMaxSize(),
+            modifier = size,
         )
     }
 }

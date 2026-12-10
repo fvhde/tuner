@@ -26,6 +26,15 @@ internal val FR_FOOTBALL: Map<String, String> = mapOf(
     "TEAM" to "ÉQUIPE", "table|P" to "J", "table|W" to "G", "table|D" to "N", "table|L" to "P", "GOALS" to "BUTS", "PTS" to "PTS",
     "PLAYER" to "JOUEUR", "CLUB" to "CLUB", "ASSISTS" to "PASSES D.", "PENS" to "PEN.", "PLAYED" to "JOUÉS",
     "Loading the table…" to "Chargement du classement…", "Loading the scorers…" to "Chargement des buteurs…",
+    // A followed team's page.
+    "COMING UP" to "À VENIR", "RESULTS" to "RÉSULTATS", "%s · %s place · %d pts" to "%s · %s place · %d pts",
+    "Loading its matches…" to "Chargement de ses matchs…", "No match of this team in the weeks around today." to "Aucun match de cette équipe dans les semaines autour d'aujourd'hui.",
+    "A team's page comes from football-data.org, with a second free key. Enter it in Settings › Football › football-data.org key." to
+        "La page d'une équipe vient de football-data.org, avec une seconde clé gratuite. Saisissez-la dans Paramètres › Football › Clé football-data.org.",
+    "No team followed yet. Press OK on a team in Tables; or ▶ on a match, then ▲ to reach its two teams." to
+        "Aucune équipe suivie. OK sur une équipe dans Classements ; ou ▶ sur un match, puis ▲ pour ses deux équipes.",
+    "The scores service doesn't know %s yet: its page appears once one of its matches is listed." to
+        "Le service de scores ne connaît pas encore %s : sa page apparaîtra dès qu'un de ses matchs sera listé.",
     // The reminder of a match about to start.
     "Started at %s" to "Commencé à %s", "Kick-off at %s" to "Coup d'envoi à %s", "On %s" to "Sur %s", "Not found among your channels" to "Introuvable parmi vos chaînes",
     "Watch" to "Regarder", "Open" to "Ouvrir", "Dismiss" to "Ignorer",

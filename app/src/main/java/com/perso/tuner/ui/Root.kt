@@ -106,7 +106,7 @@ fun TunerRoot(app: AppState) {
         ) {
             // No point painting the art under a picture that covers it.
             if (!video || windowed) ArtLayer(tones, app.backdrop)
-            if (video) VideoSurface(app.player, frost = app.glass && panelsOverVideo && !windowed && status == PlayStatus.Playing, window = windowed) { app.lastKeyAt }
+            if (video) VideoSurface(app.player, frost = app.glass && panelsOverVideo && !windowed && status == PlayStatus.Playing, window = windowed, shape = app.pictureMode()) { app.lastKeyAt }
             // Everything else keeps clear of a phone's camera notch (a TV has none).
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout)) {
             if (!app.booted) {

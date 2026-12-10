@@ -71,6 +71,13 @@ data class MoreRow(val icon: ImageVector, val label: String, val value: String, 
 
 const val SCORES_PER_PAGE = 8
 
+/**
+ * The shapes a picture can be given: as the stream declares it; enlarged until it fills the screen (what
+ * sticks out is cut: the black bars of a wide film, or the sides of an old 4:3 programme); or held to one
+ * of the two TV shapes, for a channel whose stream declares the wrong one and shows everybody too thin or too wide.
+ */
+val PICTURE_MODES = listOf("As sent", "Fill the screen", "16:9", "4:3")
+
 data class SettingsState(val z: String = "cat", val nav: Int = 0, val cat: Int = 0, val i: Int = 0)
 data class SetupState(
     val step: Int = 1,
@@ -93,7 +100,7 @@ const val SEARCH_ROWS = 9
  * [side]: the line of the focused match's own menu (its channels, its details, its reminder) when [z] is "side";
  * -1 is the heading above them, where [team] (0 or 1) is the club that OK follows or stops following.
  */
-data class FootballState(val z: String = "list", val nav: Int = 0, val i: Int = 0, val tab: Int = 0, val comp: Int = 0, val row: Int = 0, val side: Int = 0, val team: Int = 0)
+data class FootballState(val z: String = "list", val nav: Int = 0, val i: Int = 0, val tab: Int = 0, val comp: Int = 0, val row: Int = 0, val side: Int = 0, val team: Int = 0, val club: Int = 0)
 
 /** The picture Home shows while nothing plays: a match of the followed clubs, or a poster. */
 data class HomeArt(val match: Fixture? = null, val poster: String? = null)
@@ -101,7 +108,13 @@ data class HomeArt(val match: Fixture? = null, val poster: String? = null)
 /** The reminder on screen: [fixture] is about to start (or has), [channel] shows it, and it appeared at [at]. */
 data class MatchPrompt(val fixture: Fixture, val channel: Channel?, val at: Long)
 
-val HUB_TABS = listOf("Matches", "Tables", "Top scorers")
+val HUB_TABS = listOf("Matches", "Tables", "Top scorers", "My teams")
+
+/** One line of a followed club's page: a heading, or one of its matches with how it ended for the club ('W', 'D', 'L'; null when not played yet). */
+sealed interface ClubLine {
+    data class Head(val title: String) : ClubLine
+    data class Match(val line: com.perso.tuner.data.ScoreLine, val result: Char?) : ClubLine
+}
 /** [head]: the focus is on the match itself (◀ ▶ go to the other matches) rather than on its tabs. */
 data class MatchPanelState(val id: Int, val tab: Int = 0, val scroll: Int = 0, val head: Boolean = false)
 
@@ -295,6 +308,32 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     var matchRate by mutableStateOf(true)
         private set
 
+    var closeToLive by mutableStateOf(false)
+        private set
+    var nightSound by mutableStateOf(false)
+        private set
+    private var pictureModes by mutableStateOf(emptyMap<String, Int>())
+
+    /** What the picture's shape is remembered under: the channel, or one choice for every film and episode. */
+    private fun pictureKey(): String? = if (play.vod != null) "vod" else play.ch
+
+    /** The shape chosen for what is on screen: an index into [PICTURE_MODES]. */
+    fun pictureMode(): Int = pictureKey()?.let { pictureModes[it] } ?: 0
+
+    private fun stepPicture(step: Int) {
+        val key = pictureKey() ?: return
+        val mode = (pictureMode() + step + PICTURE_MODES.size) % PICTURE_MODES.size
+        // Only the channels that were changed are kept, the last three hundred of them.
+        pictureModes = ((pictureModes - key).entries.map { it.key to it.value } + if (mode != 0) listOf(key to mode) else emptyList()).takeLast(300).toMap()
+        repo.prefs.pictureModes = pictureModes.entries.joinToString("\n") { "${it.key}=${it.value}" }
+    }
+
+    private fun toggleNightSound() {
+        nightSound = !nightSound
+        player.nightSound = nightSound
+        repo.prefs.nightSound = nightSound
+    }
+
     /** The playback-info panel is up. It stays up from one channel to the next, to compare them. */
     var playInfo by mutableStateOf(false)
         private set
@@ -378,6 +417,11 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             soundDelay = repo.prefs.soundDelay
             player.soundDelay = soundDelay
             matchRate = repo.prefs.matchRate
+            closeToLive = repo.prefs.closeToLive
+            player.closeToLive = closeToLive
+            nightSound = repo.prefs.nightSound
+            player.nightSound = nightSound
+            pictureModes = repo.prefs.pictureModes.split('\n').mapNotNull { l -> l.substringAfterLast('=').toIntOrNull()?.takeIf { it in 1 until PICTURE_MODES.size }?.let { l.substringBeforeLast('=') to it } }.toMap()
             lastCh = repo.prefs.lastChannel
             recents = repo.prefs.recentChannels.map { it.substringBefore('\t') to it.substringAfter('\t', "").ifEmpty { null } }
             when {
@@ -640,6 +684,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             Icons.Audio, tr("Sound delay"), soundDelayLabel(),
             tr("◀ ▶  Move the sound until lips and voices agree      OK  Back to none"), "delay", adjust = true,
         ),
+        MoreRow(Icons.Tv, tr("Picture"), tr(PICTURE_MODES[pictureMode()]), tr("◀ ▶  The picture's shape, remembered for this channel"), "picture", adjust = true),
+        MoreRow(Icons.Audio, tr("Night sound"), tr(if (nightSound) "On" else "Off"), tr("OK  Voices lifted, loud passages held down"), "night"),
         MoreRow(
             Icons.Info, tr("Playback info"), tr(if (playInfo) "On" else "Off"),
             tr(if (playInfo) "OK  Hide what is playing and how: format, decoder, bitrate" else "OK  Show what is playing and how: format, decoder, bitrate"), "info",
@@ -676,9 +722,11 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         val row = rows[i]
         when (k) {
             Key.Up, Key.Down -> play = play.copy(more = (i + if (k == Key.Up) -1 else 1).coerceIn(0, rows.size - 1))
-            Key.Left, Key.Right -> if (row.adjust) nudgeSound(if (k == Key.Left) -1 else 1)
+            Key.Left, Key.Right -> if (row.act == "picture") stepPicture(if (k == Key.Left) -1 else 1) else if (row.adjust) nudgeSound(if (k == Key.Left) -1 else 1)
             Key.Ok -> when (row.act) {
                 "delay" -> nudgeSound(0)
+                "picture" -> stepPicture(1)
+                "night" -> toggleNightSound()
                 "info" -> playInfo = !playInfo
                 "scores" -> { play = play.copy(more = -1); openScores() }
             }
@@ -1222,7 +1270,28 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     /** Fetches what the current hub tab shows (tables and scorers are kept for hours, so this is usually free). */
     private fun loadHubTab() {
         val code = TABLE_COMPETITIONS[foot.comp.coerceIn(0, TABLE_COMPETITIONS.size - 1)].first
-        when (foot.tab) { 1 -> football.loadTable(code); 2 -> football.loadScorers(code) }
+        when (foot.tab) { 1 -> football.loadTable(code); 2 -> football.loadScorers(code); 3 -> clubInFocus()?.let { football.loadClub(it) } }
+    }
+
+    /** The followed club whose page the "My teams" tab is showing. */
+    fun clubInFocus(): com.perso.tuner.data.FavouriteTeam? = football.favourites.let { it.getOrNull(foot.club.coerceIn(0, maxOf(0, it.size - 1))) }
+
+    /** That club's page: what it plays next (soonest first), then how its last matches went (newest first). */
+    fun clubLines(): List<ClubLine> {
+        val fav = clubInFocus() ?: return emptyList()
+        val id = football.scoresId(fav)
+        val all = football.clubMatches[id] ?: return emptyList()
+        val played = all.filter { com.perso.tuner.data.fixtureOf(it).finished }
+        val coming = all.filter { l -> com.perso.tuner.data.fixtureOf(l).let { !it.settled } && l.kickoff > now - 3 * 60 * MINUTE }
+        fun result(l: com.perso.tuner.data.ScoreLine): Char? {
+            val mine = (if (l.homeId == id) l.homeGoals else l.awayGoals) ?: return null
+            val theirs = (if (l.homeId == id) l.awayGoals else l.homeGoals) ?: return null
+            return if (mine > theirs) 'W' else if (mine < theirs) 'L' else 'D'
+        }
+        return buildList {
+            if (coming.isNotEmpty()) { add(ClubLine.Head(tr("COMING UP"))); coming.take(8).forEach { add(ClubLine.Match(it, null)) } }
+            if (played.isNotEmpty()) { add(ClubLine.Head(tr("RESULTS"))); played.takeLast(8).reversed().forEach { add(ClubLine.Match(it, result(it))) } }
+        }
     }
 
     /** The line in focus of the league table, when the focus is in one. */
@@ -1231,7 +1300,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
 
     private fun hubRows(): Int {
         val code = TABLE_COMPETITIONS[foot.comp.coerceIn(0, TABLE_COMPETITIONS.size - 1)].first
-        return if (foot.tab == 1) football.tables[code]?.size ?: 0 else football.scorers[code]?.size ?: 0
+        return when (foot.tab) { 1 -> football.tables[code]?.size ?: 0; 3 -> clubLines().size; else -> football.scorers[code]?.size ?: 0 }
     }
 
     private fun kFootball(k: Key): Boolean {
@@ -1282,14 +1351,20 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             when (k) {
                 Key.Left, Key.Right -> { foot = st.copy(tab = (st.tab + if (k == Key.Left) -1 else 1).coerceIn(0, HUB_TABS.size - 1), row = 0); loadHubTab() }
                 Key.Up -> foot = st.copy(z = "nav", nav = navIndex(Screen.Football))
-                Key.Down, Key.Ok -> if (st.tab != 0) foot = st.copy(z = "comp") else if (lines.any { it is HubLine.Match }) foot = st.copy(z = "list")
+                Key.Down, Key.Ok -> if (st.tab == 3 && football.favourites.isEmpty()) Unit else if (st.tab != 0) foot = st.copy(z = "comp") else if (lines.any { it is HubLine.Match }) foot = st.copy(z = "list")
                 else -> Unit
             }
             return true
         }
         if (st.tab != 0) {
             if (st.z == "comp") when (k) {
-                Key.Left, Key.Right -> { foot = st.copy(comp = (st.comp + if (k == Key.Left) -1 else 1).coerceIn(0, TABLE_COMPETITIONS.size - 1), row = 0); loadHubTab() }
+                Key.Left, Key.Right -> {
+                    val step = if (k == Key.Left) -1 else 1
+                    // The row of pills under the tabs: competitions, or the followed clubs in "My teams".
+                    foot = if (st.tab == 3) st.copy(club = (st.club + step).coerceIn(0, maxOf(0, football.favourites.size - 1)), row = 0)
+                    else st.copy(comp = (st.comp + step).coerceIn(0, TABLE_COMPETITIONS.size - 1), row = 0)
+                    loadHubTab()
+                }
                 Key.Up -> foot = st.copy(z = "tabs")
                 Key.Down, Key.Ok -> if (hubRows() > 0) foot = st.copy(z = "table", row = 0)
                 else -> Unit
@@ -1358,6 +1433,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     /** A tap on a tab of the Football screen, or on a competition of its tables. */
     fun tapHubTab(i: Int) = touch(false) { foot = foot.copy(z = if (i == 0 && hubLines().any { it is HubLine.Match }) "list" else "tabs", tab = i, row = 0); loadHubTab() }
     fun tapHubCompetition(i: Int) = touch(false) { foot = foot.copy(z = "comp", comp = i, row = 0); loadHubTab() }
+    fun tapHubClub(i: Int) = touch(false) { foot = foot.copy(z = "comp", club = i, row = 0); loadHubTab() }
 
     /** A tap on a line of the list of matches, or a finger dragging it: section titles can't be landed on. */
     fun aimHubLine(i: Int) {
@@ -1786,6 +1862,12 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                         "toggle", on = matchRate,
                     ) { matchRate = !matchRate; repo.prefs.matchRate = matchRate }
                 },
+                SetRow(
+                    tr("Close to live"),
+                    tr("After a channel opens, live TV plays slightly faster for a minute or two, then stays about 4 seconds behind the provider instead of 15. Turn it off if channels stall."),
+                    "toggle", on = closeToLive,
+                ) { closeToLive = !closeToLive; player.closeToLive = closeToLive; repo.prefs.closeToLive = closeToLive },
+                SetRow(tr("Night sound"), tr("Lifts voices and holds loud passages down: for late evenings, and films whose dialogue is too quiet on TV speakers."), "toggle", on = nightSound) { toggleNightSound() },
                 SetRow(
                     tr("Sound delay"), tr("For lips and voices out of step. It is set while watching: the last button of the player's bar. OK here puts it back to none."),
                     "value", soundDelayLabel(),

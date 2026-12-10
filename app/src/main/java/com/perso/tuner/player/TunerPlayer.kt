@@ -38,6 +38,7 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -94,6 +95,8 @@ data class PlaybackInfo(
     val bufferMs: Long,
     /** Pictures the decoder was too late for, since this stream was opened. */
     val dropped: Int,
+    /** True while live TV is played a little faster to get nearer the newest picture. */
+    val catchingUp: Boolean = false,
 )
 
 /** When subtitles are switched on without being asked. */
@@ -176,6 +179,24 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     @Volatile
     private var soundDelayUs = 0L
 
+    /** Voices lifted and loud passages held down, for late evenings and TV speakers (see [NightSound]). */
+    var nightSound: Boolean
+        get() = night.on
+        set(v) { night.on = v }
+    private val night = NightSound()
+
+    /**
+     * Live TV kept close to the newest picture the provider has sent. A provider opens a channel with a
+     * burst of what it holds in store, often fifteen seconds of it, and the player would stay that far
+     * behind for the whole match. With this on, live TV is played a few percent faster (the sound keeps its
+     * pitch) until only [liveCushion] is left in hand, then at its own pace.
+     */
+    var closeToLive = false
+        set(v) { field = v; if (!v) pace(1f) }
+
+    /** What is kept in hand in that mode, in ms. It doubles each time the stream runs dry: a line that stalls needs more. */
+    private var liveCushion = LIVE_CUSHION
+
     private val main = Handler(Looper.getMainLooper())
     private val received = AtomicLong()
     private val arrivals = ArrayDeque<Pair<Long, Long>>()
@@ -223,8 +244,11 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         // first one refuses a stream.
         val renderers = object : NextRenderersFactory(context) {
             // Every sound renderer plays through this one sink, the TV's decoders and the bundled ones alike.
-            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink? =
-                super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)?.let { Shifted(it) }
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+                Shifted(
+                    DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setAudioProcessors(arrayOf(night)).build(),
+                )
         }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
@@ -299,6 +323,8 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         cues = emptyList()
         dropped = 0
         arrivals.clear()
+        liveCushion = LIVE_CUSHION
+        pace(1f)
         status = PlayStatus.Loading
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO).clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -483,6 +509,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
                     }
                     Player.STATE_READY -> {
                         bufferingSince = 0
+                        if (live) followLive()
                         val p = exo.currentPosition
                         if (p != lastPosition) { lastPosition = p; lastMove = now }
                         // Not moving although nothing asked it to wait (another app borrowing the sound does).
@@ -507,6 +534,8 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
                     // A short wait for data. Not a failure yet; the monitor decides if it lasts.
                     status = PlayStatus.Loading
                     recovering = true
+                    // It ran dry: whatever was being done to get closer to live was too much for this line.
+                    if (live && closeToLive) { liveCushion = minOf(liveCushion * 2, 16_000L); pace(1f) }
                 }
                 Player.STATE_ENDED -> if (urls.isNotEmpty()) {
                     val left = duration - exo.currentPosition
@@ -715,6 +744,29 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
 
     // ---------------------------------------------------------------- rhythm, lip-sync and what the info panel shows
 
+    private fun pace(speed: Float) {
+        if (exo.playbackParameters.speed != speed) exo.setPlaybackSpeed(speed)
+    }
+
+    /**
+     * Once a second while live TV plays: faster while more than the cushion is in hand, back to normal once
+     * it is down to it. Ten percent while far behind, five for the last seconds; and it only starts again
+     * once a second and a half has built up, so the speed doesn't flutter around the mark.
+     */
+    private fun followLive() {
+        if (!closeToLive || paused) return pace(1f)
+        val ahead = exo.totalBufferedDuration
+        val now = exo.playbackParameters.speed
+        pace(
+            when {
+                ahead > liveCushion + 3_000 -> 1.1f
+                ahead > liveCushion + 1_500 -> 1.05f
+                ahead > liveCushion -> if (now > 1f) 1.05f else 1f
+                else -> 1f
+            },
+        )
+    }
+
     /**
      * Works out how many pictures a second a stream shows from the time between them, for the streams that
      * don't say (most TV channels). Called on the playback thread for every picture; it speaks once it has
@@ -796,7 +848,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
                 url.endsWith(".avi") -> "AVI"
                 else -> null
             },
-            megabits = megabits, bufferMs = exo.totalBufferedDuration, dropped = dropped,
+            megabits = megabits, bufferMs = exo.totalBufferedDuration, dropped = dropped, catchingUp = exo.playbackParameters.speed > 1f,
         )
     }
 
@@ -857,6 +909,9 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
 
         /** The furthest the sound can be moved from the picture, either way, in milliseconds. */
         const val MAX_SOUND_DELAY = 400
+
+        /** What "close to live" keeps in hand to begin with, in ms. */
+        private const val LIVE_CUSHION = 4_000L
 
         private const val TAG = "TunerPlayer"
         private const val OPEN_TIMEOUT = 10_000L

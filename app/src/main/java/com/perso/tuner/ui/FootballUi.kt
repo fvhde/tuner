@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.perso.tuner.data.Team
 import com.perso.tuner.data.roundName
 import com.perso.tuner.text.Lang
+import com.perso.tuner.text.ordinal
 import com.perso.tuner.text.plural
 import com.perso.tuner.text.tr
 import com.perso.tuner.text.trc
@@ -116,6 +117,10 @@ fun FootballScreen(app: AppState) {
                 val note = if (st.tab == 0) fb.error ?: fb.guideNote.ifEmpty { if (fb.loading && lines.isEmpty()) tr("Loading fixtures…") else "" }
                 else fb.tablesError ?: app.tableRow()?.let { tr(if (fb.follows(it)) "OK  Stop following %s" else "OK  Follow %s", it.team.name) }.orEmpty()
                 Tx(note, 15, color = T.Warn.takeIf { (st.tab == 0 && fb.error != null) || (st.tab != 0 && fb.tablesError != null) } ?: text(.8f), modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+            }
+            if (st.tab == 3) {
+                ClubsTab(app, st)
+                return@Column
             }
             if (st.tab != 0) {
                 TablesTab(app, st)
@@ -212,6 +217,72 @@ fun FootballScreen(app: AppState) {
                 else -> tr("OK  Choose      ▶  Details      ◀  Matches")
             }
             Tx(hint, 15, color = text(.8f))
+        }
+    }
+}
+
+/** The followed clubs: one pill each, then the page of the one chosen: its place in its league, what it plays next, how its last matches went. */
+@Composable
+private fun ClubsTab(app: AppState, st: FootballState) {
+    val fb = app.football
+    val favs = fb.favourites
+    val fav = app.clubInFocus()
+    if (!fb.hasTablesKey || fav == null) {
+        Tx(
+            if (!fb.hasTablesKey) tr("A team's page comes from football-data.org, with a second free key. Enter it in Settings › Football › football-data.org key.")
+            else tr("No team followed yet. Press OK on a team in Tables; or ▶ on a match, then ▲ to reach its two teams."),
+            17, color = text(.88f), maxLines = 4, lineHeight = 1.5f, modifier = Modifier.padding(12.dp),
+        )
+        return
+    }
+    val at = favs.indexOf(fav)
+    val id = fb.scoresId(fav)
+    LaunchedEffect(fav.name, id) { fb.loadClub(fav) }
+    Row(Modifier.padding(start = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        favs.forEachIndexed { i, f ->
+            val on = st.z == "comp" && at == i
+            Row(
+                Modifier.tap { app.tapHubClub(i) }.glow(on, 999).accentPill(at == i, 999).round(999, fill(on, if (at == i) white(.10f) else white(.06f))).padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Crest(Team(f.id, f.name, f.logo), 22)
+                Tx(f.name, 16, 700, onFill(on))
+            }
+        }
+    }
+    // Where it stands in its league, once that table has been read.
+    val standing = fb.standing(fav)
+    Row(Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Tx(
+            standing?.let { (code, r) ->
+                tr("%s · %s place · %d pts", tr(TABLE_COMPETITIONS.firstOrNull { it.first == code }?.second ?: code), ordinal(r.position), r.points) + "  ·  " + tr("%d W  %d D  %d L", r.won, r.draw, r.lost)
+            }.orEmpty(),
+            16, 700, text(.9f),
+        )
+    }
+    val lines = app.clubLines()
+    if (lines.isEmpty()) {
+        Tx(fb.clubError ?: if (fb.clubMatches[id] == null) tr("Loading its matches…") else tr("No match of this team in the weeks around today."), 17, color = text(.85f), maxLines = 3, lineHeight = 1.4f, modifier = Modifier.padding(14.dp))
+        return
+    }
+    key(id) {
+        SlidingList(lines.size, st.row, 8, 42, gap = 4, lead = 3, cursor = st.z == "table", onTap = { app.foot = st.copy(z = "table", row = it) }, onDrag = { app.foot = st.copy(z = "table", row = it) }) { i, focused ->
+            when (val line = lines[i]) {
+                is ClubLine.Head -> Box(Modifier.fillMaxSize().padding(start = 14.dp, bottom = 4.dp), contentAlignment = Alignment.BottomStart) { Tx(line.title, 14, 800, text(.75f), spacing = .06f) }
+                is ClubLine.Match -> Tint(focused) {
+                    val m = line.line
+                    Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Tx(formatDay(m.kickoff).replaceFirstChar { it.uppercase() }, 15, 700, modifier = Modifier.width(120.dp))
+                        Tx(tr(TABLE_COMPETITIONS.firstOrNull { it.first == m.code }?.second ?: m.code), 15, color = LocalSub.current, modifier = Modifier.width(170.dp))
+                        Tx(m.homeName, 17, if (m.homeId == id) 800 else 600, modifier = Modifier.weight(1f), align = TextAlign.End)
+                        Crest(Team(0, m.homeName, m.homeCrest), 26)
+                        Tx(if (line.result != null) "${m.homeGoals} – ${m.awayGoals}" else formatTime(m.kickoff), 17, 800, modifier = Modifier.width(66.dp), align = TextAlign.Center)
+                        Crest(Team(0, m.awayName, m.awayCrest), 26)
+                        Tx(m.awayName, 17, if (m.awayId == id) 800 else 600, modifier = Modifier.weight(1f))
+                        Box(Modifier.width(34.dp), contentAlignment = Alignment.CenterEnd) { line.result?.let { ResultPills(it.toString()) } }
+                    }
+                }
+            }
         }
     }
 }

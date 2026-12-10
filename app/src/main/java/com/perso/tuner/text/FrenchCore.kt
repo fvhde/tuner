@@ -11,7 +11,7 @@ internal val FR_CORE = mapOf(
     // Settings categories.
     "Playlist" to "Playlist", "Folders" to "Dossiers", "Playback" to "Lecture", "Appearance" to "Apparence", "About" to "À propos",
     // Football: the hub's tabs, a match's tabs.
-    "Matches" to "Matchs", "Tables" to "Classements", "Top scorers" to "Buteurs",
+    "Matches" to "Matchs", "Tables" to "Classements", "Top scorers" to "Buteurs", "My teams" to "Mes équipes",
     "Summary" to "Résumé", "Stats" to "Stats", "Line-ups" to "Compositions", "Players" to "Joueurs", "Form" to "Forme",
     // Competitions, as the two data services name them.
     "Champions League" to "Ligue des champions", "UEFA Champions League" to "Ligue des champions",

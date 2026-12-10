@@ -38,6 +38,16 @@ fun trc(context: String, en: String, vararg args: Any?): String {
     return if (args.isEmpty()) text else text.format(Lang.locale, *args)
 }
 
+/** "1st", "2nd", "3rd", "4th"; in French "1re" (a place in a table is feminine) then "2e", "3e". */
+fun ordinal(n: Int): String = when {
+    Lang.french -> if (n == 1) "1re" else "${n}e"
+    n % 100 in 11..13 -> "${n}th"
+    n % 10 == 1 -> "${n}st"
+    n % 10 == 2 -> "${n}nd"
+    n % 10 == 3 -> "${n}rd"
+    else -> "${n}th"
+}
+
 /**
  * "1 channel", "3 channels": [one] or [many] by [n], translated, with [n] in place of its %d. French
  * counts zero as singular ("0 chaîne"), English as plural.

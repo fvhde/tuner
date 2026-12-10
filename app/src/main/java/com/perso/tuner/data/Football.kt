@@ -374,6 +374,8 @@ data class ScoreLine(
     /** The service's own number for the match, and what is needed to show it when API-Football has nothing to say. */
     val id: Int = 0, val homeName: String = home, val awayName: String = away, val homeCrest: String? = null, val awayCrest: String? = null,
     val matchday: Int? = null,
+    /** The service's own numbers for the two clubs, and its code for the competition ("FL1"). */
+    val homeId: Int = 0, val awayId: Int = 0, val code: String = "",
 )
 
 /**
@@ -414,6 +416,7 @@ fun parseScoreLines(root: JsonObject): List<ScoreLine> = root.arr("matches").map
         score?.obj("fullTime")?.int("home"), score?.obj("fullTime")?.int("away"),
         id = m.int("id") ?: 0, homeName = short("homeTeam"), awayName = short("awayTeam"),
         homeCrest = m.obj("homeTeam")?.str("crest"), awayCrest = m.obj("awayTeam")?.str("crest"), matchday = m.int("matchday"),
+        homeId = m.obj("homeTeam")?.int("id") ?: 0, awayId = m.obj("awayTeam")?.int("id") ?: 0, code = m.obj("competition")?.str("code").orEmpty(),
     )
 }
 
@@ -447,7 +450,11 @@ fun scoreFor(f: Fixture, lines: List<ScoreLine>): ScoreLine? {
  * services list one of its matches, so that it is recognised whichever of the two a match comes from.
  */
 @Serializable
-data class FavouriteTeam(val id: Int, val name: String, val logo: String? = null, val alias: String = "")
+data class FavouriteTeam(
+    val id: Int, val name: String, val logo: String? = null, val alias: String = "",
+    /** The scores service's number for the club, once known: its page (coming matches, results) is asked for by it. */
+    val fd: Int = 0,
+)
 
 /** A reminder the viewer asked for ([on]) or declined (a followed club's match is reminded of by default). */
 @Serializable
@@ -906,7 +913,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
      */
     fun toggleFavourite(row: TableRow): Boolean {
         val had = favourites.filter { namedLike(it, row.team.name) || namedLike(it, row.fullName) }
-        keepFavourites(if (had.isNotEmpty()) favourites - had.toSet() else favourites + FavouriteTeam(0, row.team.name, row.team.logo, alias = row.fullName))
+        keepFavourites(if (had.isNotEmpty()) favourites - had.toSet() else favourites + FavouriteTeam(0, row.team.name, row.team.logo, alias = row.fullName, fd = row.team.id))
         if (had.isEmpty()) aheadAt = 0 // its coming matches are worth a look now
         return had.isEmpty()
     }
@@ -914,6 +921,74 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
     /** True when a followed club plays in [s], under any of the names the scores service gives its two sides. */
     private fun oursLine(s: ScoreLine): Boolean = favourites.any { fav ->
         namedLike(fav, s.homeName) || namedLike(fav, s.home.removeSuffix(s.homeName).trim()) || namedLike(fav, s.awayName) || namedLike(fav, s.away.removeSuffix(s.awayName).trim())
+    }
+
+    // ---------------------------------------------------------------- a followed club's own page
+
+    /** A followed club's matches of the last and the coming six weeks as the scores service lists them, oldest first, by the service's number for the club. */
+    val clubMatches = mutableStateMapOf<Int, List<ScoreLine>>()
+    var clubError by mutableStateOf<String?>(null)
+        private set
+    private val clubLoadedAt = HashMap<Int, Long>()
+
+    /**
+     * The scores service's number for [fav], 0 when it can't be told: the one kept with it, else found by
+     * name in the tables and the matches in hand (a club followed from a match only has API-Football's number
+     * until the scores service lists one of its matches too).
+     */
+    fun scoresId(fav: FavouriteTeam): Int {
+        if (fav.fd > 0) return fav.fd
+        tables.values.asSequence().flatten().firstOrNull { namedLike(fav, it.team.name) || namedLike(fav, it.fullName) }?.let { return it.team.id }
+        for (l in lines.asSequence() + ahead.asSequence()) {
+            if (namedLike(fav, l.homeName) || namedLike(fav, l.home.removeSuffix(l.homeName).trim())) return l.homeId
+            if (namedLike(fav, l.awayName) || namedLike(fav, l.away.removeSuffix(l.awayName).trim())) return l.awayId
+        }
+        return 0
+    }
+
+    /** The club's line in its league's table, with the league's code, among the tables read so far. */
+    fun standing(fav: FavouriteTeam): Pair<String, TableRow>? {
+        val id = scoresId(fav)
+        if (id <= 0) return null
+        // Its own league rather than the Champions League's table, when both are in hand.
+        return tables.entries.sortedBy { if (it.key == "CL") 1 else 0 }.firstNotNullOfOrNull { (code, rows) -> rows.firstOrNull { it.team.id == id }?.let { code to it } }
+    }
+
+    /**
+     * Reads a followed club's results and coming matches: one request to the scores service (no daily
+     * limit), kept for half an hour in memory and on disk. Its league's table is asked for too, for its place in it.
+     */
+    fun loadClub(fav: FavouriteTeam) {
+        val id = scoresId(fav)
+        if (!hasTablesKey) return
+        if (id <= 0) { clubError = tr("The scores service doesn't know %s yet: its page appears once one of its matches is listed.", fav.name); return }
+        val now = System.currentTimeMillis()
+        if (now - (clubLoadedAt[id] ?: 0) < 30 * MINUTE) return
+        clubLoadedAt[id] = now
+        scope.launch {
+            try {
+                val list = withContext(Dispatchers.IO) {
+                    val file = File(cacheDir, "football-fd-team-$id.json")
+                    val text = if (file.exists() && now - file.lastModified() < 30 * MINUTE) file.readText() else {
+                        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+                        val url = "https://api.football-data.org/v4/teams/$id/matches?dateFrom=${day.format(Date(now - 45 * DAY))}&dateTo=${day.format(Date(now + 45 * DAY))}"
+                        repo.http.newCall(Request.Builder().url(url).header("X-Auth-Token", repo.prefs.footballDataKey).build()).execute().use { res ->
+                            if (!res.isSuccessful) throw ProviderException(if (res.code == 429) tr("Too many requests in a minute; try again shortly") else tr("football-data.org answered HTTP %d", res.code))
+                            res.body?.string().orEmpty().also { file.writeText(it) }
+                        }
+                    }
+                    parseScoreLines(json.parseToJsonElement(text) as JsonObject).sortedBy { it.kickoff }
+                }
+                clubMatches[id] = list
+                clubError = null
+                // Its league: the competition most of its matches are in, the Champions League aside.
+                list.filter { it.code.isNotEmpty() && it.code != "CL" }.groupingBy { it.code }.eachCount().maxByOrNull { it.value }?.key?.let { loadTable(it) }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                clubLoadedAt.remove(id)
+                clubError = e.message ?: e.javaClass.simpleName
+            }
+        }
     }
 
     /** The scores service's matches of the ten days to come, read a few times a day for the followed clubs' next match. */
@@ -958,13 +1033,13 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         if (favourites.isEmpty() || f.id < 0) return
         var changed = false
         val next = favourites.map { fav ->
-            val (team, alias) = when {
-                isTeam(fav, f.home) || (fav.id <= 0 && sameClub(fav.name, line.homeName)) -> f.home to line.homeName
-                isTeam(fav, f.away) || (fav.id <= 0 && sameClub(fav.name, line.awayName)) -> f.away to line.awayName
-                else -> return@map fav
-            }
-            if (fav.id == team.id && fav.alias == alias) fav
-            else { changed = true; fav.copy(id = team.id, name = team.name, logo = team.logo ?: fav.logo, alias = alias) }
+            val home = isTeam(fav, f.home) || (fav.id <= 0 && sameClub(fav.name, line.homeName))
+            if (!home && !(isTeam(fav, f.away) || (fav.id <= 0 && sameClub(fav.name, line.awayName)))) return@map fav
+            val team = if (home) f.home else f.away
+            val alias = if (home) line.homeName else line.awayName
+            val fd = (if (home) line.homeId else line.awayId).takeIf { it > 0 } ?: fav.fd
+            if (fav.id == team.id && fav.alias == alias && fav.fd == fd) fav
+            else { changed = true; fav.copy(id = team.id, name = team.name, logo = team.logo ?: fav.logo, alias = alias, fd = fd) }
         }
         // A club followed once from a match and once from a table is one club.
         if (changed) keepFavourites(next.distinctBy { if (it.id > 0) it.id.toString() else it.name })
@@ -1631,6 +1706,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
     /** New key or new playlist: start again. */
     fun reset() {
         job?.cancel()
+        clubMatches.clear(); clubLoadedAt.clear(); clubError = null
         fixtures = emptyList(); channels = emptyMap(); announced = emptyMap(); byGuideId = emptyMap(); byChannel = emptyMap()
         found = emptyMap(); scannedFor = emptySet(); scannedAt = 0; listings = emptyList(); listingsAt = 0
         snapshots.clear(); detailAsked.clear(); fullAt.clear(); previews.clear(); previewAsked.clear(); error = null; remaining = null
