@@ -131,7 +131,9 @@ private fun Toggle(on: Boolean, focused: Boolean) {
 @Composable
 fun SearchScreen(app: AppState) {
     val q = app.search
-    val results = app.searchResults
+    // Channels, movies and series first, then the programmes found in the guide, which arrive a little later.
+    val results = app.programmes.results()
+    val inGuide = app.programmes.searching
     TopNav(app, if (q.z == "nav") q.nav else -1)
     Column(
         Modifier.padding(start = 20.dp, top = 92.dp, bottom = 20.dp).width(420.dp).fillMaxHeight().panel().padding(22.dp),
@@ -178,7 +180,12 @@ fun SearchScreen(app: AppState) {
         Modifier.padding(start = 456.dp, top = 92.dp, end = 20.dp, bottom = 20.dp).fillMaxSize().panel().padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Tx(if (q.q.isBlank()) tr("Search") else tr("Results for “%s”", q.q.trim()), 20, 800, modifier = Modifier.padding(start = 6.dp, end = 6.dp, bottom = 8.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Tx(if (q.q.isBlank()) tr("Search") else tr("Results for “%s”", q.q.trim()), 20, 800, modifier = Modifier.weight(1f))
+            // Reading the guide takes a moment (and a download, the first time): say so while it lasts.
+            val downloading = inGuide == 2
+            if (inGuide != 0) Tx(tr(if (downloading) "Loading the guide…" else "Searching the guide…"), 15, color = text(.8f))
+        }
         // With nothing to list, the list (which keeps its full height) would push the message out of sight.
         if (results.isNotEmpty()) SlidingList(
             results.size, q.r, SEARCH_ROWS, 50, gap = 8, lead = 4, cursor = q.z == "res",
@@ -196,9 +203,11 @@ fun SearchScreen(app: AppState) {
                 }
             }
         }
-        if (results.isEmpty()) {
+        // "Nothing matches" waits for the guide to have been searched too.
+        val short = q.q.trim().length < 2
+        if (results.isEmpty() && (short || inGuide == 0)) {
             Tx(
-                tr(if (q.q.trim().length < 2) "Type the name of a channel, a movie or a series." else "Nothing matches. Try a channel name or a title."),
+                tr(if (short) "Type the name of a channel, a programme, a movie or a series." else "Nothing matches. Try a channel name or a title."),
                 17, color = text(.85f), modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
             )
         }

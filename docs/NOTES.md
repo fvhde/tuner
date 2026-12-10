@@ -74,6 +74,34 @@ schedule, and the first sessions are slower. `./gradlew testDebugUnitTest` runs 
   and no frame is grabbed for the glass. With nothing playing it shows the logo of the channel in
   focus. "Now" is one accent line down the grid
   with its mark in the hours; a channel's "HD", "FHD"… is taken out of its name and shown as a tag.
+- Tonight, and a search that finds programmes (`ui/Programmes.kt`, `data/GuideFile.kt`). In the Guide,
+  ◀ opens the folder panel as before, and *Tonight* is the line at its top: ◀ again (or ▲ from the
+  first folder) puts the focus on it, OK sends the grid of the folder in view to 20:30, tomorrow's
+  once it is past 23:30, with the focus on what is on at a quarter past nine. ◀ only moves the focus
+  there because arrows repeat while held: a held ◀ scrolls back to now, opens the panel, and must
+  stop on the line instead of jumping again. Back undoes the jump (Back again brings the menu down,
+  as ever), and a pill beside the folder's name says so; a finger taps the pill, in either direction.
+  From 20:30 to 23:30 there is no such line: tonight is what the grid shows.
+  A grid sent ahead (by *Tonight*, or by a search result) may find a channel's guide stopping short:
+  per-channel answers reach 36 hours when fetched but are kept half a day, a guide file is only read
+  again with under three hours left, and some providers give less per channel than their whole
+  guide holds. `Epg.cover` then lets the per-channel requests answer, and fills the rows on screen
+  that are still short from the provider's whole guide. That file is the one the football screen
+  keeps (`football-guide.xml`, six hours): `ProviderGuide` returns it, downloading it by the same
+  rule, so the two share one download (`Football.scanGuide` still fetches it itself and should call
+  `ProviderGuide.get()` instead). Its address carries the login and is never logged or shown.
+  Search looks for what is typed in the titles of the next 48 hours, on the channels of visible
+  folders: from three letters, 700 ms after the last one, off the main thread, and a new letter
+  drops the reading under way (not a download, which carries on for the next search). Up to eight
+  lines follow the channels, movies and series, those on air first: "TF1 · tonight 21:10". OK plays
+  the channel when the programme is on, and otherwise opens the Guide on it at that time.
+  The file is not parsed as XML for this: `scanProgrammes` looks for `<programme` in the bytes,
+  reads `start`, `stop` and `channel` where they lie and turns a programme away by its time, then
+  by its channel, before building any text; titles are compared folded (`foldTitle`: no accents, no
+  capitals, punctuation as spaces, so "equipe" finds "L'Équipe du soir"). On the development machine
+  a 54 MB guide is searched in 40 ms where the pull parser takes 480; not yet timed on the TV.
+  A showing repeated later, or found under two qualities of a channel, is one answer. The second
+  guide is not searched, nor are channels the provider gives no guide id.
 - Touch (Tuner on a phone or a tablet, where it runs letterboxed in landscape). The interface stays
   the remote's: a tap puts the focus on what is touched, and a tap on what already has the focus is
   OK, so a list works as with the remote (one tap shows what a line is about, a second opens it).

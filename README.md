@@ -18,6 +18,7 @@ Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from 
 **TV that stays out of your way**
 - Your provider's folders, plus your own: hold OK on a channel to save it to one.
 - A guide per folder, and the five channels you watched last one click away.
+- *Tonight* takes the guide to this evening's programmes, and Search finds a programme by its title and says when it is on.
 - When a stream drops, Tuner reconnects by itself and keeps trying.
 - The screen takes the rhythm of the video (50 Hz for French TV, 24 Hz for films) when your TV offers it, so camera pans don't judder.
 - Voices out of step with lips? The last button of the playback bar moves the sound, and shows what is playing and how.
@@ -61,6 +62,7 @@ When a new version is out, Tuner tells you and Settings › About installs it. N
 | **Hold OK** | Save a channel, movie or series to one of your folders |
 | **Digits** | Jump to a channel number |
 | **Back**, or **▲** at the top of a list | Bring the menu down, in Channels, Movies, Series and the Guide. Back again leaves the screen |
+| **◀** in the Guide | The folders, with *Tonight* above them: ◀ again, then OK. Back returns to now |
 | **▲ ▼** while watching | Show or hide the playback bar |
 | **CH+ CH−** | Next or previous channel |
 | **◀** on live TV | The channels you watched last |

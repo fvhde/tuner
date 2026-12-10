@@ -20,7 +20,7 @@ internal val FR_SCREENS: Map<String, String> = mapOf(
     "On now · %s left" to "En cours · reste %s", "Starts in %s" to "Commence dans %s", "Earlier today" to "Déjà diffusé",
     "Loading guide for %s…" to "Chargement du guide : %s…", "Watch" to "Regarder", "◀  Folders" to "◀  Dossiers", "NOW %s" to "%s",
     "No channels in this folder. Press ◀ to pick another." to "Aucune chaîne dans ce dossier. ◀ pour en choisir un autre.",
-    "Guide folder" to "Dossier du guide",
+    "Guide folder" to "Dossier du guide", "Tonight" to "Ce soir", "Tomorrow evening" to "Demain soir", "Now" to "Maintenant",
     "Opens on your last folder. Hide unused provider folders in Settings › Folders." to "S'ouvre sur le dernier dossier. Masquez les inutiles dans Paramètres › Dossiers.",
     // Settings.
     "%d of %d" to "%d sur %d",
@@ -28,8 +28,13 @@ internal val FR_SCREENS: Map<String, String> = mapOf(
     "Space" to "Espace", "Delete" to "Effacer", "Clear" to "Vider",
     "You can also type on a keyboard. ▶ moves to the results." to "Vous pouvez aussi utiliser un clavier. ▶ mène aux résultats.",
     "Results for “%s”" to "Résultats pour « %s »",
-    "Type the name of a channel, a movie or a series." to "Saisissez le nom d'une chaîne, d'un film ou d'une série.",
+    "Type the name of a channel, a programme, a movie or a series." to "Saisissez le nom d'une chaîne, d'un programme, d'un film ou d'une série.",
     "Nothing matches. Try a channel name or a title." to "Aucun résultat. Essayez un nom de chaîne ou un titre.",
+    // Search, the programmes found in the guide: when each is on, after its channel's name ("TF1 · ce soir 21:10").
+    "Searching the guide…" to "Recherche dans le guide…",
+    "on now" to "en cours", "tonight %s" to "ce soir %s", "today %s" to "aujourd'hui %s", "tomorrow %s" to "demain %s",
+    // "tonight 00:40", said in the evening of a programme after midnight.
+    "night|tonight %s" to "cette nuit %s",
     // Adding a playlist: the kind of provider, then the form.
     "Add a playlist" to "Ajouter une playlist",
     "Step 1 of 3 · How does your provider deliver channels?" to "Étape 1 sur 3 · Comment votre fournisseur donne-t-il accès aux chaînes ?",

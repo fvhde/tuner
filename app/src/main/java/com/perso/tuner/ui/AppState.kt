@@ -41,7 +41,12 @@ enum class Key { Up, Down, Left, Right, Ok, Back, Menu, ChUp, ChDown, PlayPause 
 data class FolderEntry(val ref: FolderRef, val name: String, val count: Int)
 
 data class HomeState(val z: String = "hero", val i: Int = 0, val nav: Int = 0)
-data class GuideState(val folder: FolderRef = FolderRef.All, val r: Int = 0, val t: Long = 0, val win: Long = 0, val z: String = "grid", val fi: Int = 0)
+/**
+ * [z]: "grid", "folders" (the folder panel) or "eve" (the "Tonight" line at the top of that panel).
+ * [sent]: what sent the grid to another time than now, "eve" for "Tonight" and "find" for a programme
+ * found in Search; empty when the viewer scrolled there, and again once the grid is back at now.
+ */
+data class GuideState(val folder: FolderRef = FolderRef.All, val r: Int = 0, val t: Long = 0, val win: Long = 0, val z: String = "grid", val fi: Int = 0, val sent: String = "")
 data class ChannelsState(val z: String = "list", val tree: Int = 0, val i: Int = 0)
 data class PlayState(
     val ch: String? = null,
@@ -198,6 +203,7 @@ fun windowTop(focus: Int, total: Int, visible: Int, lead: Int = 3): Int = (focus
  */
 class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val football: Football, val updater: Updater, internal val scope: CoroutineScope) {
     val vod = Vod(this)
+    val programmes = Programmes(this)
 
     /** The top navigation. Movies and Series only show up when the playlist has some. */
     val nav: List<Pair<String, Screen>> by derivedStateOf {
@@ -1142,6 +1148,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
 
     private fun kGuide(k: Key): Boolean {
         val g = guide
+        // Back at now (scrolled back, another folder, or the clock caught up): nothing sent the grid anywhere any more.
+        if (g.sent.isNotEmpty() && g.win <= guideBase()) { guide = g.copy(sent = ""); return kGuide(k) }
+        if (g.z == "eve") return programmes.kEve(k)
         val rows = channelsIn(g.folder)
         val c = rows.getOrNull(g.r)
         val fl = folders
@@ -1150,7 +1159,11 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                 Key.Up, Key.Down -> {
                     val fi = (g.fi + if (k == Key.Up) -1 else 1).coerceIn(0, fl.size - 1)
                     if (fi != g.fi) setGuideFolder(fl[fi].ref, 0, "folders")
+                    // "Tonight" sits above the first folder.
+                    else if (k == Key.Up) programmes.aimTonight()
                 }
+                // ◀ again reaches it from any folder. It only takes the focus: a held ◀ must not send the grid away.
+                Key.Left -> programmes.aimTonight()
                 Key.Right, Key.Ok -> if (rows.isNotEmpty()) guide = g.copy(z = "grid")
                 Key.Back -> if (rows.isNotEmpty()) guide = g.copy(z = "grid") else return back()
                 else -> Unit
@@ -1158,7 +1171,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             return true
         }
         fun openFolders() { guide = g.copy(z = "folders", fi = folderIndex(g.folder).coerceAtLeast(0)) }
-        if (k == Key.Back) return backOrDock()
+        // After "Tonight", Back first undoes the jump.
+        if (k == Key.Back) return programmes.backToNow() || backOrDock()
         if (c == null) { if (k == Key.Left) openFolders() else if (k == Key.Up) openDock(); return true }
         when (k) {
             Key.Up, Key.Down -> if (k == Key.Up && g.r == 0) openDock() else guide = g.copy(r = (g.r + if (k == Key.Up) -1 else 1).coerceIn(0, rows.size - 1))
@@ -1458,8 +1472,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     /** A finger sliding the guide sideways: half an hour of programmes for each half hour's width. */
     fun shiftGuide(halfHours: Int) {
         val base = guideBase()
-        val win = (guide.win + halfHours * 30 * MINUTE).coerceIn(base, base + 24 * 60 * MINUTE)
-        if (win != guide.win) guide = guide.copy(z = "grid", win = win, t = guide.t.coerceIn(win, win + GUIDE_WINDOW - MINUTE))
+        // A search result can have opened the grid further than a day ahead: sliding it must not snap it back.
+        val win = (guide.win + halfHours * 30 * MINUTE).coerceIn(base, maxOf(base + 24 * 60 * MINUTE, guide.win))
+        if (win != guide.win) guide = guide.copy(z = "grid", win = win, t = guide.t.coerceIn(win, win + GUIDE_WINDOW - MINUTE), sent = if (win > base) guide.sent else "")
     }
 
     fun openGuideFolders() { guide = guide.copy(z = "folders", fi = folderIndex(guide.folder).coerceAtLeast(0)) }
@@ -1747,6 +1762,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
 
     private fun runSearch(text: String) {
         searchJob?.cancel()
+        programmes.search(text)
         val needle = text.trim()
         if (needle.length < 2) { searchResults = emptyList(); return }
         searchJob = scope.launch {
@@ -1768,7 +1784,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             return navKey(q.nav, k) { search = q.copy(nav = it) }
         }
         if (k == Key.Back) { top(Screen.Home); home = home.copy(z = "nav", nav = 0); return true }
-        val res = searchResults
+        val res = programmes.results()
         if (q.z == "res") {
             when (k) {
                 Key.Up, Key.Down -> search = q.copy(r = (q.r + if (k == Key.Up) -1 else 1).coerceIn(0, maxOf(0, res.size - 1)))

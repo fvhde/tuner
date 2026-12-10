@@ -84,6 +84,17 @@ class Epg(private val repo: Repo, private val scope: CoroutineScope, private val
     private var extraNames: Set<String> = emptySet()
     private var extraNamesOf = ""
 
+    /** The provider's whole guide, one file for every channel: what [cover] and [searchProgrammes] read. */
+    val whole = ProviderGuide(repo, scope, cacheDir)
+
+    /** Channels waiting for [cover], and how far their guide is wanted. */
+    private val coverWanted = LinkedHashMap<String, Channel>()
+    private var coverTo = 0L
+    private var coverJob: Job? = null
+
+    /** What a copy of the whole guide (told by its date) turned out to hold for a channel: the end of its last programme. */
+    private val coverKnown = HashMap<String, Pair<Long, Long>>()
+
     init {
         repeat(WORKERS) { scope.launch(Dispatchers.IO) { worker() } }
     }
@@ -92,7 +103,7 @@ class Epg(private val repo: Repo, private val scope: CoroutineScope, private val
     fun reset() {
         synchronized(lock) {
             asked.clear(); askedDeep.clear(); queue.clear(); prepared.clear(); xmlLoaded.clear(); xmlWanted.clear()
-            extraWanted.clear(); extraTried.clear()
+            extraWanted.clear(); extraTried.clear(); coverWanted.clear(); coverKnown.clear(); coverTo = 0
         }
         cache.clear()
         problem = null
@@ -336,6 +347,98 @@ class Epg(private val repo: Repo, private val scope: CoroutineScope, private val
         }
     }
 
+    /**
+     * Makes sure the guide of [channels] reaches [to], for a grid sent to tonight or to the time of a
+     * programme found in Search. A channel's own guide can stop short of it: the per-channel answers are
+     * asked for 36 hours and kept half a day (and some providers give far less per channel than their
+     * whole guide holds), and a guide file is only read again when a channel has under three hours left.
+     * What is missing is taken from the provider's whole guide, which costs a download of tens of MB
+     * when it isn't in the cache, so this is only called when the viewer asked to see that far.
+     */
+    fun cover(channels: List<Channel>, to: Long) {
+        if (providerGuideUrl(repo.playlist) == null) return
+        synchronized(lock) {
+            channels.forEach { if (!it.epgId.isNullOrBlank()) coverWanted[it.key] = it }
+            coverTo = maxOf(coverTo, to)
+            if (coverWanted.isEmpty() || coverJob != null) return
+            coverJob = scope.launch(Dispatchers.IO) { runCover() }
+        }
+    }
+
+    private suspend fun runCover() {
+        while (true) {
+            // The per-channel requests are the cheap source: those on their way answer first, and only then is it known who is short.
+            delay(COVER_WAIT)
+            var waited = 0
+            while (waited++ < 40 && (busy > 0 || synchronized(lock) { queue.isNotEmpty() })) delay(250)
+            val (batch, to) = synchronized(lock) {
+                if (coverWanted.isEmpty()) { coverJob = null; return }
+                (coverWanted.values.toList() to coverTo).also { coverWanted.clear(); coverTo = 0 }
+            }
+            var counted = false
+            try {
+                val now = System.currentTimeMillis()
+                val stamp = whole.stamp()
+                val short = batch.filter { ch ->
+                    val reach = cache[ch.key]?.lastOrNull()?.end ?: 0L
+                    val known = synchronized(lock) { coverKnown[ch.key] }
+                    // Short of it, unless this very copy of the file is known to go no further for the channel.
+                    reach < to - COVER_SLACK && (known == null || known.first != stamp || known.second > reach)
+                }
+                if (short.isEmpty()) continue
+                withContext(Dispatchers.Main) { busy++ }
+                counted = true
+                val file = whole.get() ?: continue
+                val copy = file.lastModified()
+                val byId = short.groupBy { it.epgId!! }
+                val job = kotlin.coroutines.coroutineContext[Job]
+                val found = file.inputStream().let(::maybeGunzip).use { input ->
+                    readProgrammes(input, byId.keys, now - PAST, now + AHEAD) { job?.isActive != false }
+                }
+                for ((id, sharing) in byId) {
+                    val list = found[id].orEmpty()
+                    val fileReach = list.lastOrNull()?.end ?: 0L
+                    for (ch in sharing) {
+                        synchronized(lock) { coverKnown[ch.key] = copy to fileReach }
+                        // What the channel's own answer gave stays as it is: the file only adds what comes after it.
+                        val held = cache[ch.key].orEmpty()
+                        val reach = held.lastOrNull()?.end ?: 0L
+                        val more = list.filter { it.end > reach }
+                        if (more.isNotEmpty()) store(ch.key, held + more)
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                // A bonus, like the second guide: without it the rows stay as they were.
+            } finally {
+                if (counted) withContext(Dispatchers.Main) { busy-- }
+            }
+        }
+    }
+
+    /**
+     * The programmes whose title has [needle] in it, on air now or starting within two days, on the
+     * channels that aren't in a hidden folder: at most [limit], those on air first, then the soonest.
+     * They are looked for in the provider's whole guide; [onFetch] is told when that has to be
+     * downloaded first, which can take a while. Cancelling the caller stops the reading within a moment.
+     */
+    suspend fun searchProgrammes(needle: String, limit: Int, onFetch: () -> Unit = {}): List<FoundProgramme> {
+        val found = withContext(Dispatchers.IO) {
+            // One channel for each of the guide's ids: the first of the playlist, when several qualities share one.
+            val byId = HashMap<String, Channel>()
+            for (c in repo.library.visibleChannels) { val id = c.epgId; if (!id.isNullOrBlank() && id !in byId) byId[id] = c }
+            if (byId.isEmpty()) return@withContext emptyList()
+            if (!whole.atHand()) withContext(Dispatchers.Main) { onFetch() }
+            val file = whole.get() ?: return@withContext emptyList()
+            val job = kotlin.coroutines.coroutineContext[Job]
+            val now = System.currentTimeMillis()
+            file.inputStream().let(::maybeGunzip).use { input ->
+                findProgrammes(input, byId, needle, now, now + AHEAD, limit) { job?.isActive != false }
+            }
+        }
+        return found
+    }
+
     /** The names the second guide lists, read once for each copy of the file. */
     private fun extraIndex(file: File): Set<String> {
         val copy = "${file.path}:${file.lastModified()}"
@@ -386,5 +489,10 @@ class Epg(private val repo: Repo, private val scope: CoroutineScope, private val
         /** The second guide is downloaded once a day, and a channel looked for in it once a day. */
         const val EXTRA_TTL = 24 * HOUR
         const val EXTRA_WAIT = 1500L
+        /** How far ahead the whole guide is read: a search looks two days ahead, and the grid may be sent to what it finds. */
+        const val AHEAD = 48 * HOUR
+        const val COVER_WAIT = 1200L
+        /** A guide that stops within half an hour of the time wanted is close enough: not worth reading the whole file for. */
+        const val COVER_SLACK = HOUR / 2
     }
 }

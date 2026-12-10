@@ -326,6 +326,16 @@ fun GuideScreen(app: AppState) {
         delay(250)
         app.epg.request(rows.subList(top, minOf(rows.size, top + GUIDE_ROWS + 3)), rows, deep = true)
     }
+    // Sent to tonight, or to the time of a programme found in Search: a channel's own guide may stop short
+    // of it, and is then filled in from the provider's whole guide for the rows on screen.
+    val sentAhead = g.sent.isNotEmpty() && g.win > app.guideBase()
+    LaunchedEffect(sentAhead, g.folder, top, g.win, app.repo.library) {
+        if (!sentAhead) return@LaunchedEffect
+        delay(400)
+        app.epg.cover(rows.subList(top, minOf(rows.size, top + GUIDE_ROWS + 3)), g.win + GUIDE_WINDOW)
+    }
+    val tonight = app.programmes.tonight()
+    val away = app.programmes.away
     // The grid takes what its panel has: 1000 wide on a TV, more on a wider screen.
     var grid by remember { mutableIntStateOf(GRID_WIDTH) }
     val density = LocalDensity.current.density
@@ -394,6 +404,19 @@ fun GuideScreen(app: AppState) {
                 Ic(Icons.FolderOpen, 16)
                 Tx(app.folderName(g.folder), 15, 700)
             }
+            // Beside the folder, the other thing ◀ leads to: this evening's programmes. Once there, the way back.
+            if (away) {
+                Row(Modifier.tap { app.touch(false) { app.programmes.backToNow() } }.round(999, white(.12f)).padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    KeyTag(tr("Back"))
+                    Tx(tr("Now"), 15, 700)
+                }
+            } else if (tonight != null) {
+                Row(Modifier.tap { app.touch(false) { app.programmes.jump() } }.round(999, white(.12f)).padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Ic(Icons.CaretLeft, 16)
+                    Ic(Icons.Clock, 16)
+                    Tx(app.programmes.tonightName() + " " + formatTime(tonight), 15, 700)
+                }
+            }
             Tx(
                 app.epg.problem ?: if (app.epg.busy > 0) tr("Loading guide for %s…", app.folderName(g.folder)) else plural(rows.size, "%d channel", "%d channels"),
                 15, color = text(.8f), modifier = Modifier.weight(1f),
@@ -461,14 +484,32 @@ fun GuideScreen(app: AppState) {
     if (rows.isEmpty()) {
         Tx(tr("No channels in this folder. Press ◀ to pick another."), 18, color = text(.88f), modifier = Modifier.padding(start = 280.dp, top = 330.dp))
     }
-    AnimatedVisibility(g.z == "folders", enter = slideInHorizontally(tween(220)) { -it / 2 } + fadeIn(tween(160)), exit = slideOutHorizontally(tween(180)) { -it / 2 } + fadeOut(tween(140))) {
+    AnimatedVisibility(g.z != "grid", enter = slideInHorizontally(tween(220)) { -it / 2 } + fadeIn(tween(160)), exit = slideOutHorizontally(tween(180)) { -it / 2 } + fadeOut(tween(140))) {
         Column(
             // Solid, or the guide's lines would show through it.
             Modifier.padding(20.dp).width(300.dp).fillMaxHeight().tap { }.solidPanel(22).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Tx(tr("Guide folder"), 19, 800, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp))
-            FolderTree(app, g.fi, focused = true, rows = 13, onTap = { app.tapGuideFolder(it) }, onDrag = { app.aimGuideFolder(it) })
+            // "Tonight": ◀ from the folders (or ▲ from the first) puts the focus on it, OK sends the grid there.
+            // With the grid already there (the panel then only opens under a finger), it is the way back.
+            if (tonight != null || away) {
+                val onIt = g.z == "eve"
+                Tint(onIt) {
+                    Row(
+                        Modifier.padding(bottom = 4.dp).fillMaxWidth().height(40.dp).tap { app.touch(onIt, press = true) { app.guide = app.guide.copy(z = "eve") } }
+                            .glow(onIt, 12).round(12, fill(onIt, white(.08f))).padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Ic(Icons.Clock, 18)
+                        Tx(if (away) tr("Now") else app.programmes.tonightName(), 16, 700, modifier = Modifier.weight(1f))
+                        if (!away && tonight != null) Tx(formatTime(tonight), 15, color = LocalSub.current)
+                        if (!onIt) KeyTag("◀")
+                    }
+                }
+            }
+            // The line above takes the room of one folder.
+            FolderTree(app, g.fi, focused = g.z == "folders", rows = if (tonight != null || away) 12 else 13, onTap = { app.tapGuideFolder(it) }, onDrag = { app.aimGuideFolder(it) })
             Spacer(Modifier.weight(1f))
             Tx(tr("Opens on your last folder. Hide unused provider folders in Settings › Folders."), 15, color = text(.8f), maxLines = 3, lineHeight = 1.4f, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
         }
