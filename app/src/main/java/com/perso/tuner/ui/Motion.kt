@@ -55,19 +55,35 @@ val Glide = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness 
 @Composable
 fun focusFraction(focused: Boolean): Float = animateFloatAsState(if (focused) 1f else 0f, tween(FOCUS_MS), label = "focus").value
 
-/** Background of a focusable item: fades to white when focused, back to [idle] when not. */
+/**
+ * What the item in focus is made of: a pane of bright glass, not a white slab. It is lit from inside
+ * (this fill), catches the light along its edge (the rim drawn by `glow`), and its text stays white.
+ * A row of a list, a card, a tab all take the focus this way; only a button that is the thing to press
+ * on its screen turns solid white ([solidFill]).
+ */
+val FOCUS_GLASS = Color.White.copy(alpha = .24f)
+
+/** Background of a focusable item: brightens to [FOCUS_GLASS] when focused, back to [idle] when not. */
 @Composable
 fun fill(focused: Boolean, idle: Color = Color.Transparent): Color =
-    animateColorAsState(if (focused) Color.White else idle, tween(FOCUS_MS), label = "fill").value
+    animateColorAsState(if (focused) FOCUS_GLASS else idle, tween(FOCUS_MS), label = "fill").value
 
-/** Text colour that goes with [fill]. */
+/** Text colour that goes with [fill]: full white in focus. */
 @Composable
 fun onFill(focused: Boolean, idle: Color = T.Text): Color =
-    animateColorAsState(if (focused) T.Ink else idle, tween(FOCUS_MS), label = "onFill").value
+    animateColorAsState(if (focused) T.Text else idle, tween(FOCUS_MS), label = "onFill").value
 
-/** Lays white over a panel (glass or solid) as it takes the focus. Put it right after `panel()`. */
+/** Lays the bright glass over a panel (glass or solid) as it takes the focus. Put it right after `panel()`. */
 @Composable
-fun Modifier.focusFill(focused: Boolean): Modifier = background(Color.White.copy(alpha = focusFraction(focused)))
+fun Modifier.focusFill(focused: Boolean): Modifier = background(Color.White.copy(alpha = FOCUS_GLASS.alpha * focusFraction(focused)))
+
+/** The solid white of a main action button in focus, and the ink that is read on it (with `Tint(focused, solid = true)`). */
+@Composable
+fun solidFill(focused: Boolean, idle: Color = Color.Transparent): Color =
+    animateColorAsState(if (focused) Color.White else idle, tween(FOCUS_MS), label = "solidFill").value
+
+@Composable
+fun Modifier.solidFocusFill(focused: Boolean): Modifier = background(Color.White.copy(alpha = focusFraction(focused)))
 
 /**
  * [value] once it has stopped changing for [millis]; until then the last value that had.
@@ -135,7 +151,7 @@ fun SlidingList(
         }
     }
     Box(modifier.fillMaxWidth().height((visible * pitch - gap + 2 * overflow).dp).clipToBounds().then(dragging).padding(overflow.dp)) {
-        // The cursor: white, with a halo in the accent colour (it shows above and below; the list's edges cut its sides).
+        // The cursor: a pane of bright glass with its rim, and a halo in the accent colour (it shows above and below; the list's edges cut its sides).
         val accent = LocalAccent.current
         Box(
             Modifier.fillMaxWidth().height(rowHeight.dp)
@@ -143,8 +159,11 @@ fun SlidingList(
                     translationY = (cursorAt.value - scroll.value) * pitch.dp.toPx(); alpha = cursorAlpha.value
                     compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                 }
-                .drawBehind { halo(accent.value, 1f, cursorRadius.dp.toPx(), steps = 5) }
-                .background(Color.White, RoundedCornerShape(cursorRadius.dp)),
+                .drawBehind {
+                    halo(accent.value, 1f, cursorRadius.dp.toPx(), steps = 5)
+                    drawRoundRect(FOCUS_GLASS, cornerRadius = androidx.compose.ui.geometry.CornerRadius(cursorRadius.dp.toPx()))
+                    rim(1f, cursorRadius.dp.toPx())
+                },
         )
         for (i in maxOf(0, first - 1)..minOf(count - 1, first + visible + 1)) {
             key(i) {

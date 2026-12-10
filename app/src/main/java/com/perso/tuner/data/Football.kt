@@ -938,7 +938,11 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
      */
     fun scoresId(fav: FavouriteTeam): Int {
         if (fav.fd > 0) return fav.fd
-        tables.values.asSequence().flatten().firstOrNull { namedLike(fav, it.team.name) || namedLike(fav, it.fullName) }?.let { return it.team.id }
+        val rows = tables.values.flatten()
+        rows.firstOrNull { namedLike(fav, it.team.name) || namedLike(fav, it.fullName) }?.let { return it.team.id }
+        // The two services don't always name a club alike ("Lyon", "Olympique Lyonnais"): when the name points
+        // at one club only among those of the tables, that is the one. (Two: "Paris" fits PSG and Paris FC, so neither.)
+        rows.filter { mentions(plain(it.team.name + " " + it.fullName), fav.name) }.map { it.team.id }.distinct().singleOrNull()?.let { return it }
         for (l in lines.asSequence() + ahead.asSequence()) {
             if (namedLike(fav, l.homeName) || namedLike(fav, l.home.removeSuffix(l.homeName).trim())) return l.homeId
             if (namedLike(fav, l.awayName) || namedLike(fav, l.away.removeSuffix(l.awayName).trim())) return l.awayId
@@ -961,7 +965,15 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
     fun loadClub(fav: FavouriteTeam) {
         val id = scoresId(fav)
         if (!hasTablesKey) return
-        if (id <= 0) { clubError = tr("The scores service doesn't know %s yet: its page appears once one of its matches is listed.", fav.name); return }
+        if (id <= 0) {
+            // Its number is found by name in the league tables: they are read (five requests, kept a quarter of an hour), and the page asks again when they are in.
+            val read = TABLE_COMPETITIONS.count { tables[it.first] != null }
+            TABLE_COMPETITIONS.forEach { loadTable(it.first) }
+            clubError = if (read < TABLE_COMPETITIONS.size) tr("Looking for %s in the league tables…", fav.name) else tr("%s is in none of the leagues the scores service follows, so it has no page here.", fav.name)
+            return
+        }
+        // Found by name: kept with the club from now on.
+        if (fav.fd != id) keepFavourites(favourites.map { if (it == fav) it.copy(fd = id) else it })
         val now = System.currentTimeMillis()
         if (now - (clubLoadedAt[id] ?: 0) < 30 * MINUTE) return
         clubLoadedAt[id] = now

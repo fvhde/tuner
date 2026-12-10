@@ -120,6 +120,19 @@ schedule, and the first sessions are slower. `./gradlew testDebugUnitTest` runs 
   own margin and the LIVE badges breathe. Both follow one clock that steps a dozen times a second
   (`LocalMotion`), read while drawing: slow motion doesn't need more, and it costs a fraction of
   animating every frame. Not yet measured on the TV; Off stops it.
+- **Focus is bright glass, not a white slab** (`FOCUS_GLASS`, `fill`, `Tint`, and the rim drawn by
+  `glow` and by the list cursor): the item in focus is lit from inside (white at 24 %), has a thin
+  line of light round it, brighter along the top, and keeps its white text. Only a button that is
+  the thing to press (`PillButton`, the playback bar's round buttons) turns solid white with ink
+  text (`solidFill`, `Tint(focused, solid = true)`). The owner asked for a look closer to Apple's
+  current interfaces; white rows read as blocks laid on the glass rather than part of it.
+- **The playback bar floats**: no card. A shade rises from the bottom edge, and on it sit the title,
+  a thin progress line and a row of round glass buttons that are icons alone; what the one in focus
+  is, or stands at (subtitles, sound track), is written at the right end of the row.
+- **The glass is lighter where it can be** (`Glass.blur`): its tint grows with the brightness of the
+  picture, so dark and middling scenes keep over half their light and the pane reads as glass, while
+  a bright pitch is still held down far enough for white text. A faint frost over every pane keeps
+  it a pane over a black scene.
 - Glass panels (`Modifier.panel`) have a rim that is brighter at the top, the light they catch
   along their top edge and a thin shadow drawn as rings outside them. Solid panels have none of it.
 - Home with nothing playing shows a picture where the live one would be: the followed clubs' match

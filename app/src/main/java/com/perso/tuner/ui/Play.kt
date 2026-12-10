@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
@@ -327,30 +328,32 @@ private fun OsdCard(
             Box(Modifier.panel(999).padding(horizontal = 20.dp, vertical = 8.dp)) { Tx(formatTime(app.now), 20, 800) }
         }
     }
-    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.BottomCenter) {
-        Column(Modifier.fillMaxWidth().tap { app.showOsd() }.panel(26).padding(horizontal = 28.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(60.dp).clip(RoundedCornerShape(14.dp)).background(Color.White), contentAlignment = Alignment.Center) { leading() }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Tx(line, 16, color = text(.85f))
-                    Tx(title, 30, 800, lineHeight = 1.15f)
+    // Nothing boxes the picture in: a shade rising from the bottom edge keeps the text readable, and the
+    // title, the progress line and a row of round glass buttons float on it.
+    Box(Modifier.fillMaxSize().bleed().drawBehind { drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = .88f), startY = size.height * .40f)) })
+    Box(Modifier.fillMaxSize().padding(start = 44.dp, end = 44.dp, bottom = 30.dp), contentAlignment = Alignment.BottomCenter) {
+        Column(Modifier.fillMaxWidth().tap { app.showOsd() }, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {
+                Box(Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Color.White), contentAlignment = Alignment.Center) { leading() }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Tx(line, 16, 600, text(.85f))
+                    Tx(title, 34, 800, lineHeight = 1.1f, spacing = -.02f)
                 }
                 if (nextLabel != null && nextTitle != null) {
-                    VDivider(height = 48)
-                    Column(Modifier.widthIn(max = 380.dp).padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.End) {
-                        Tx(nextLabel, 15, 800, text(.85f), spacing = .05f)
+                    Column(Modifier.widthIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(3.dp), horizontalAlignment = Alignment.End) {
+                        Tx(nextLabel, 14, 800, text(.8f), spacing = .05f)
                         Tx(nextTitle, 18, 700)
                     }
                 }
             }
-            extra?.invoke()
+            if (extra != null) Box(Modifier.fillMaxWidth().panel(18)) { extra() }
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (fraction != null && start != null && end != null) {
                     val f = (held ?: fraction).coerceIn(0f, 1f)
-                    Tx(start, 16, color = text(.9f))
-                    // Track, elapsed part and the knob with its halo.
+                    Tx(start, 15, 600, text(.9f))
+                    // A thin line; the knob is only there where the line can be dragged (a film), and grows when the bar has the focus.
                     Box(
-                        Modifier.weight(1f).height(if (onSeek != null) 30.dp else 18.dp)
+                        Modifier.weight(1f).height(if (onSeek != null) 28.dp else 14.dp)
                             // One handler for a tap and for a drag: the knob goes where the finger is, the film follows when it lifts.
                             .then(if (onSeek == null) Modifier else Modifier.pointerInput(Unit) {
                                 awaitEachGesture {
@@ -372,36 +375,36 @@ private fun OsdCard(
                             })
                             .drawBehind {
                             val y = size.height / 2
-                            val h = 6.dp.toPx()
+                            val h = (if (barFocused) 6 else 4).dp.toPx()
                             val x = (size.width * f).coerceIn(h / 2, size.width - h / 2)
-                            drawLine(white(if (barFocused) .4f else .22f), Offset(h / 2, y), Offset(size.width - h / 2, y), h, StrokeCap.Round)
+                            drawLine(white(if (barFocused) .42f else .26f), Offset(h / 2, y), Offset(size.width - h / 2, y), h, StrokeCap.Round)
                             drawLine(Color.White, Offset(h / 2, y), Offset(x, y), h, StrokeCap.Round)
-                            drawCircle(white(if (barFocused) .45f else .22f), (if (barFocused) 20 else 15).dp.toPx(), Offset(x, y))
-                            drawCircle(Color.White, (if (barFocused) 12 else 9).dp.toPx(), Offset(x, y))
+                            if (onSeek != null) {
+                                if (barFocused) drawCircle(white(.35f), 18.dp.toPx(), Offset(x, y))
+                                drawCircle(Color.White, (if (barFocused) 11 else 7).dp.toPx(), Offset(x, y))
+                            }
                         }
                     )
-                    Tx(end, 16, color = text(.9f))
+                    Tx(end, 15, 600, text(.9f))
                 } else {
                     Tx(noProgress, 16, color = text(.9f), modifier = Modifier.weight(1f))
                 }
                 LiveBadge(badge, badgeColor)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                app.osdButtons().forEachIndexed { i, b ->
+                val buttons = app.osdButtons()
+                buttons.forEachIndexed { i, b ->
                     val focused = i == p.btn && !barFocused
-                    Tint(focused) {
-                        Row(
-                            Modifier.height(52.dp).defaultMinSize(minWidth = 52.dp).tap { app.setOsdBar(false); app.setOsdButton(i); app.key(Key.Ok) }.glow(focused, 999).round(999, fill(focused, white(.12f)))
-                                .padding(horizontal = if (b.label.isEmpty()) 0.dp else 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Ic(b.icon, 24)
-                            if (b.label.isNotEmpty()) Tx(b.label, 17, 700)
-                        }
+                    Tint(focused, solid = true) {
+                        Box(
+                            Modifier.size(48.dp).tap { app.setOsdBar(false); app.setOsdButton(i); app.key(Key.Ok) }.glow(focused, 999).panel(999).solidFocusFill(focused),
+                            contentAlignment = Alignment.Center,
+                        ) { Ic(b.icon, 22) }
                     }
                 }
-                Tx(hint, 15, color = text(.8f), modifier = Modifier.weight(1f), align = TextAlign.End)
+                // The buttons are icons alone; what the one in focus is, or stands at (the subtitles, the sound track), is said here.
+                val said = buttons.getOrNull(p.btn)?.label?.takeIf { it.isNotEmpty() && !barFocused }
+                Tx(said ?: hint, if (said != null) 17 else 15, if (said != null) 700 else 400, text(if (said != null) .95f else .8f), Modifier.weight(1f), align = TextAlign.End)
             }
         }
     }

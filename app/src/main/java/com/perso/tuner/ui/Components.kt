@@ -137,9 +137,10 @@ fun LiveBadge(label: String = tr("LIVE"), color: Color = T.Live) {
 /** Pill button used on the hero, the dialogs and the setup form. */
 @Composable
 fun PillButton(label: String, focused: Boolean, icon: ImageVector? = null, idle: Color = T.Surface, padH: Int = 24, padV: Int = 12, bordered: Boolean = true, onTap: (() -> Unit)? = null) {
-    Tint(focused) {
+    // A button is the thing to press: in focus it is the one solid white item on the screen.
+    Tint(focused, solid = true) {
         Row(
-            (if (onTap != null) Modifier.tap(onTap) else Modifier).then(if (bordered) Modifier.glow(focused, 999).panel(999, idle).focusFill(focused) else Modifier.glow(focused, 999).round(999, fill(focused, idle)))
+            (if (onTap != null) Modifier.tap(onTap) else Modifier).then(if (bordered) Modifier.glow(focused, 999).panel(999, idle).solidFocusFill(focused) else Modifier.glow(focused, 999).round(999, solidFill(focused, idle)))
                 .padding(horizontal = padH.dp, vertical = padV.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,

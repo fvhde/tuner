@@ -128,7 +128,7 @@ class Glass {
         val VIDEO = Any()
         private const val PLAIN = .8f
         /** Over the placeholder art: dark, clear glass. The art's colour comes through it darker but as saturated as it is. */
-        private const val CLEAR = .44f
+        private const val CLEAR = .38f
         // Together these let about 14 % of the live picture through: enough to register a cut at once,
         // not enough for an on-screen ticker behind a panel to fight with the panel's own text.
         private const val VEIL = .34f
@@ -156,8 +156,11 @@ class Glass {
                 var r = p shr 16 and 0xFF; var g = p shr 8 and 0xFF; var b = p and 0xFF
                 val grey = (r * 54 + g * 183 + b * 19) shr 8
                 r = (grey + (r - grey) * 7 / 4).coerceIn(0, 255); g = (grey + (g - grey) * 7 / 4).coerceIn(0, 255); b = (grey + (b - grey) * 7 / 4).coerceIn(0, 255)
-                // 60 % tint, near black: white text holds up over a bright pitch or snow, and colours stay colours.
-                r = (r * 102 + 0x05 * 154) shr 8; g = (g * 102 + 0x07 * 154) shr 8; b = (b * 102 + 0x0A * 154) shr 8
+                // The tint is heavier the brighter the picture is: dark and middling scenes keep more than half of
+                // their light (the pane reads as glass, not as a dark box), while a bright pitch or snow is
+                // held down to where white text still stands out on it.
+                val keep = 150 - (grey * 58 shr 8)
+                r = r * keep shr 8; g = g * keep shr 8; b = b * keep shr 8
                 src[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
             }
             bitmap.setPixels(src, 0, w, 0, 0, w, h)

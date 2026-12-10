@@ -118,8 +118,8 @@ fun SettingsScreen(app: AppState) {
 
 @Composable
 private fun Toggle(on: Boolean, focused: Boolean) {
-    val track by animateColorAsState(if (on) (if (focused) T.Ink else Color.White) else if (focused) ink(.2f) else white(.22f), tween(FOCUS_MS), label = "track")
-    val knob by animateColorAsState(if (on) (if (focused) Color.White else T.Ink) else Color.White, tween(FOCUS_MS), label = "knob")
+    val track by animateColorAsState(if (on) Color.White else white(if (focused) .34f else .22f), tween(FOCUS_MS), label = "track")
+    val knob by animateColorAsState(if (on) T.Ink else Color.White, tween(FOCUS_MS), label = "knob")
     val x by animateDpAsState(if (on) 24.dp else 4.dp, tween(160), label = "knobX")
     Box(Modifier.size(48.dp, 28.dp).round(14, track)) {
         Box(Modifier.offset(x = x, y = 4.dp).size(20.dp).clip(CircleShape).background(knob))
@@ -266,7 +266,7 @@ private fun SetupForm(app: AppState) {
                         Tx(f.label, 15, 700, text(.85f))
                         Box(Modifier.fillMaxWidth().height(50.dp).tap { app.touch(focused, press = true) { app.setup = u.copy(i = i) } }.glow(focused, 14).round(14, fill(focused, white(.08f))).padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
                             val shown = if (f.secret) "•".repeat(value.length) else value
-                            Tx(shown.ifEmpty { f.hint }, 17, color = if (focused) (if (shown.isEmpty()) ink(.5f) else T.Ink) else if (shown.isEmpty()) text(.5f) else T.Text)
+                            Tx(shown.ifEmpty { f.hint }, 17, color = if (shown.isEmpty()) text(if (focused) .65f else .5f) else T.Text)
                         }
                     }
                 }

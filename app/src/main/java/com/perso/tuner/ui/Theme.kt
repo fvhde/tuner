@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -137,14 +138,18 @@ fun Ic(icon: ImageVector, size: Int, tint: Color = LocalFg.current, modifier: Mo
     )
 }
 
-/** Sets the text colours for everything inside: used to flip a focused item to ink on white. */
+/**
+ * Sets the text colours for everything inside an item that can take the focus. In focus an item is bright
+ * glass and its text stays white (its secondary text comes up to nearly white); [solid] is for the few
+ * buttons that turn solid white in focus, whose text flips to ink.
+ */
 @Composable
-fun Tint(focused: Boolean, content: @Composable () -> Unit) {
-    // The colours fade with the white fill behind them, so a row is never white-on-white on the way.
+fun Tint(focused: Boolean, solid: Boolean = false, content: @Composable () -> Unit) {
+    // The colours fade with the fill behind them, so a solid button is never white-on-white on the way.
     val f by animateFloatAsState(if (focused) 1f else 0f, tween(FOCUS_MS), label = "tint")
     CompositionLocalProvider(
-        LocalFg provides lerp(T.Text, T.Ink, f),
-        LocalSub provides lerp(T.Sub, T.SubInk, f),
+        LocalFg provides if (solid) lerp(T.Text, T.Ink, f) else T.Text,
+        LocalSub provides if (solid) lerp(T.Sub, T.SubInk, f) else lerp(T.Sub, T.Text.copy(alpha = .94f), f),
         content = content,
     )
 }
@@ -153,7 +158,7 @@ fun Modifier.panel(radius: Int = 22, color: Color = T.Surface, border: Color = T
     val shape = RoundedCornerShape(radius.dp)
     if (color != T.Surface) return clip(shape).background(color).border(1.dp, border, shape)
     // A pane of glass: a soft shadow around it, the light it catches along its top edge, and a rim that is brighter at the top.
-    val rim = Brush.verticalGradient(listOf(border.copy(alpha = (border.alpha * 2f).coerceAtMost(1f)), border.copy(alpha = border.alpha * .55f)))
+    val rim = Brush.verticalGradient(listOf(border.copy(alpha = (border.alpha * 3f).coerceAtMost(1f)), border.copy(alpha = border.alpha * .6f)))
     return lift(radius).clip(shape).surface().border(1.dp, rim, shape)
 }
 
@@ -211,8 +216,10 @@ private fun Modifier.surface(): Modifier = composed {
     onGloballyPositioned { at = it.positionInRoot() - glass.origin }.drawBehind {
         glass.draw(this, at)
         // The light along the top edge.
-        val reach = minOf(64.dp.toPx(), size.height * .6f)
-        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .07f), Color.Transparent), endY = reach), size = androidx.compose.ui.geometry.Size(size.width, reach))
+        // And a faint frost over the whole pane, so that over a dark scene it is still a pane and not a hole.
+        drawRect(Color.White.copy(alpha = .035f))
+        val reach = minOf(72.dp.toPx(), size.height * .6f)
+        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .10f), Color.Transparent), endY = reach), size = androidx.compose.ui.geometry.Size(size.width, reach))
     }
 }
 
@@ -226,7 +233,7 @@ fun Modifier.round(radius: Int, color: Color): Modifier = background(color, Roun
 @Composable
 fun Logo(url: String?, name: String, size: Int, radius: Int, focused: Boolean, textSize: Int = 14) {
     Box(
-        Modifier.size(size.dp).round(radius, if (focused) ink(.08f) else white(.14f)),
+        Modifier.size(size.dp).round(radius, white(if (focused) .20f else .14f)),
         contentAlignment = Alignment.Center,
     ) {
         Tx(initials(name), textSize, 800)
@@ -412,7 +419,26 @@ fun Modifier.glow(focused: Boolean, radius: Int): Modifier {
     val f = focusFraction(focused)
     if (f <= 0f) return this
     val accent = LocalAccent.current
-    return drawBehind { halo(accent.value, f, radius.dp.toPx()) }
+    // Behind the item its halo; over it the rim of the bright glass it has become.
+    return drawWithContent {
+        halo(accent.value, f, radius.dp.toPx())
+        drawContent()
+        rim(f, radius.dp.toPx())
+    }
+}
+
+/**
+ * The edge of an item in focus: a thin line of light, brighter along the top where a pane of glass would
+ * catch it. With the bright fill, this is what says "here" from across a room, without a white block.
+ */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.rim(strength: Float, radius: Float) {
+    val w = 1.5.dp.toPx()
+    val corner = minOf(radius, size.minDimension / 2)
+    drawRoundRect(
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = .85f * strength), Color.White.copy(alpha = .30f * strength))),
+        Offset(w / 2, w / 2), androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
+        androidx.compose.ui.geometry.CornerRadius(maxOf(0f, corner - w / 2)), style = androidx.compose.ui.graphics.drawscope.Stroke(w),
+    )
 }
 
 /**

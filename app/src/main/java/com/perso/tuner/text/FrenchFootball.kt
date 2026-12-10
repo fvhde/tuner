@@ -33,8 +33,8 @@ internal val FR_FOOTBALL: Map<String, String> = mapOf(
         "La page d'une équipe vient de football-data.org, avec une seconde clé gratuite. Saisissez-la dans Paramètres › Football › Clé football-data.org.",
     "No team followed yet. Press OK on a team in Tables; or ▶ on a match, then ▲ to reach its two teams." to
         "Aucune équipe suivie. OK sur une équipe dans Classements ; ou ▶ sur un match, puis ▲ pour ses deux équipes.",
-    "The scores service doesn't know %s yet: its page appears once one of its matches is listed." to
-        "Le service de scores ne connaît pas encore %s : sa page apparaîtra dès qu'un de ses matchs sera listé.",
+    "Looking for %s in the league tables…" to "Recherche de %s dans les classements…",
+    "%s is in none of the leagues the scores service follows, so it has no page here." to "%s n'est dans aucun des championnats suivis par le service de scores : pas de page ici.",
     // The reminder of a match about to start.
     "Started at %s" to "Commencé à %s", "Kick-off at %s" to "Coup d'envoi à %s", "On %s" to "Sur %s", "Not found among your channels" to "Introuvable parmi vos chaînes",
     "Watch" to "Regarder", "Open" to "Ouvrir", "Dismiss" to "Ignorer",

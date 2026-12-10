@@ -237,7 +237,8 @@ private fun ClubsTab(app: AppState, st: FootballState) {
     }
     val at = favs.indexOf(fav)
     val id = fb.scoresId(fav)
-    LaunchedEffect(fav.name, id) { fb.loadClub(fav) }
+    // Asked again when its number at the scores service is found (the tables it is looked up in arrive one by one).
+    LaunchedEffect(fav.name, id, fb.tables.size) { fb.loadClub(fav) }
     Row(Modifier.padding(start = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         favs.forEachIndexed { i, f ->
             val on = st.z == "comp" && at == i
