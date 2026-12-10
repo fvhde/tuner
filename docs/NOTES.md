@@ -218,6 +218,27 @@ then every few seconds, for as long as it takes.
 - **Sound delay:** the picture follows the sound's clock, so the sound is moved by reading that clock
   ahead or behind (`TunerPlayer.Shifted`, a wrapper round the audio sink that every sound renderer
   uses). Up to 400 ms either way: past half a second the player would take it for a jump in the stream.
+- **Close to live** (Settings › Playback, off unless asked for): a provider opens a channel with a
+  burst of what it has in store, often fifteen seconds, and the player would stay that far behind for
+  the whole match. With this on, live TV is played 5 % faster (the sound keeps its pitch) until about
+  4 s is left in hand, then at its own pace (`TunerPlayer.followLive`). What is in hand is judged at
+  its lowest over twelve seconds, not at the moment: providers send in lumps, the reading swings by
+  several seconds, and judged on the moment every lump looked like being behind again, so the speed
+  never settled (the owner noticed within minutes). Once caught up it stays at normal speed unless a
+  new stock of six seconds or more arrives. Each time the stream runs dry the cushion doubles.
+- **Night sound** (`player/NightSound.kt`): an audio processor that raises the centre channel of 5.1
+  sound against the others, then compresses (3:1 above -24 dB, +9 dB back) under a soft ceiling. It is
+  always in the chain and passes sound through untouched while off, so it can be switched live.
+- **Sound that has to be decoded here:** a TV takes Dolby and DTS sound still encoded and decodes it
+  itself, and encoded sound can be neither reworked nor played faster. While night sound or close to
+  live is on, the audio sink reports that it takes plain sound only (`TunerPlayer.Shifted`), which
+  makes the renderers decode the track (the TV's decoder, else the bundled one); a sound bar then gets
+  plain sound, not Dolby. Since that is settled when a stream opens, switching night sound on a
+  Dolby stream opens it again. The info panel says which of the two is happening.
+- **Picture shape** (the last button of the bar, remembered per channel, one choice for all films):
+  as sent, fill the screen, zoom by a third (a wide film broadcast with its bars inside a 16:9
+  picture), or held to 16:9 or 4:3 for a stream that declares the wrong shape. It only changes the
+  size given to the video view (`VideoSurface`); the guide's small window always shows it whole.
 - **Playback info** (the last button of the bar, then Playback info): format, decoder and whether it
   is the TV's chip or software, megabits arriving, buffer, dropped frames, the screen's rate. It stays
   up from channel to channel, so it is a plain pane rather than glass, which would keep reading the
@@ -283,6 +304,12 @@ short and full names (`FavouriteTeam.name` and `alias`) and recognised by name u
 by both services ties it to API-Football's number (`Football.learn`). Home's "next match" looks at
 the days in hand first, then at the scores service's next ten days (`Football.lookAhead`: one
 request every six hours at most, kept on disk, only while a club is followed).
+
+"My teams" in the Football screen gives each followed club a page: its place in its league's
+table, what it plays next, how its last matches went. One request to the scores service
+(`/teams/{id}/matches`, six weeks either side, kept half an hour), by that service's own number for
+the club: kept with the club when it was followed from a table, learnt from the first match both
+services list, else found by name among the tables and matches in hand (`Football.scoresId`).
 
 The other matches' scores can be called over the picture: ▼ while some are being played, or the
 last button of the playback bar at any time (`AppState.otherScores`, `ScoresStrip` in `ui/Play.kt`).

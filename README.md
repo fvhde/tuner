@@ -22,6 +22,8 @@ Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from 
 - When a stream drops, Tuner reconnects by itself and keeps trying.
 - The screen takes the rhythm of the video (50 Hz for French TV, 24 Hz for films) when your TV offers it, so camera pans don't judder.
 - Voices out of step with lips? The last button of the playback bar moves the sound, and shows what is playing and how.
+- The same button reshapes a picture that comes too thin, too wide or with black bars, and has a night sound that lifts voices and holds loud passages down.
+- Close to live (Settings › Playback): live TV catches up with what the provider is sending, to within a few seconds, so the neighbours don't cheer first.
 
 **Movies and series**
 - Browse by poster, pick up where you stopped.
@@ -33,7 +35,7 @@ Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from 
 - Follow your clubs, from a match or from a league table: their matches come first, the next one waits on Home, and a card reminds you five minutes before kick-off.
 - While you watch, the score, the minute and the stats sit in the playback bar. One more click opens the timeline, the line-ups and the players' ratings.
 - The other matches' scores over the picture, one press away.
-- League tables and top scorers.
+- League tables and top scorers, and a page for each club you follow: its place in the table, its next matches, its last results.
 
 **Easy on the eyes**
 Frosted-glass panels, and a background that takes its colours from what you are looking at: a film's poster, the two clubs of a match. Settings › Appearance has other backgrounds and turns the effects off.

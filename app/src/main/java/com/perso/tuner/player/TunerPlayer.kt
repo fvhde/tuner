@@ -208,8 +208,8 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     /**
      * Live TV kept close to the newest picture the provider has sent. A provider opens a channel with a
      * burst of what it holds in store, often fifteen seconds of it, and the player would stay that far
-     * behind for the whole match. With this on, live TV is played a few percent faster (the sound keeps its
-     * pitch) until only [liveCushion] is left in hand, then at its own pace.
+     * behind for the whole match. With this on, live TV is played 5 % faster (the sound keeps its pitch)
+     * until only [liveCushion] is left in hand at the lowest, then at its own pace (see [followLive]).
      */
     var closeToLive = false
         set(v) { field = v; if (!v) pace(1f); soundPathChanged() }
@@ -449,6 +449,8 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
             freshSurface?.invoke()
         }
         frameClock.restart()
+        inHand.clear()
+        caughtUp = false
         plainSound = wantsPlainSound()
         pictureDecoder = null
         soundDecoder = null
@@ -558,7 +560,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
                     status = PlayStatus.Loading
                     recovering = true
                     // It ran dry: whatever was being done to get closer to live was too much for this line.
-                    if (live && closeToLive) { liveCushion = minOf(liveCushion * 2, 16_000L); pace(1f) }
+                    if (live && closeToLive) { liveCushion = minOf(liveCushion * 2, 16_000L); pace(1f); inHand.clear() }
                 }
                 Player.STATE_ENDED -> if (urls.isNotEmpty()) {
                     val left = duration - exo.currentPosition
@@ -768,26 +770,36 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     // ---------------------------------------------------------------- rhythm, lip-sync and what the info panel shows
 
     private fun pace(speed: Float) {
-        if (exo.playbackParameters.speed != speed) exo.setPlaybackSpeed(speed)
+        if (exo.playbackParameters.speed == speed) return
+        Log.i(TAG, "speed $speed, ${exo.totalBufferedDuration} ms in hand")
+        exo.setPlaybackSpeed(speed)
     }
 
+    /** What was in hand at each of the last seconds, and whether this stream has already been brought close to live once. */
+    private val inHand = ArrayDeque<Long>()
+    private var caughtUp = false
+
     /**
-     * Once a second while live TV plays: faster while more than the cushion is in hand, back to normal once
-     * it is down to it. Ten percent while far behind, five for the last seconds; and it only starts again
-     * once a second and a half has built up, so the speed doesn't flutter around the mark.
+     * Once a second while live TV plays. A provider sends its stream in lumps, several seconds at a time, so
+     * what is in hand swings up and down; what tells how far behind the player is, is the lowest point of
+     * the swing, just before a lump arrives. Live TV is played 5 % faster while that low point is above the
+     * cushion, and at its own pace for good once it has come down to it. (Judged on the reading of the
+     * moment, every lump looked like being behind again, and the speed never settled.) Only a new stock
+     * arriving, six seconds above the mark, starts it again.
      */
     private fun followLive() {
-        if (!closeToLive || paused) return pace(1f)
-        val ahead = exo.totalBufferedDuration
-        val now = exo.playbackParameters.speed
-        pace(
-            when {
-                ahead > liveCushion + 3_000 -> 1.1f
-                ahead > liveCushion + 1_500 -> 1.05f
-                ahead > liveCushion -> if (now > 1f) 1.05f else 1f
-                else -> 1f
-            },
-        )
+        if (!closeToLive || paused) { inHand.clear(); return pace(1f) }
+        inHand.addLast(exo.totalBufferedDuration)
+        while (inHand.size > LOW_POINT_SECONDS) inHand.removeFirst()
+        val fast = exo.playbackParameters.speed > 1f
+        // Nothing is decided before a whole swing has been seen.
+        if (inHand.size < LOW_POINT_SECONDS && !fast) return
+        val low = inHand.min()
+        if (fast && low <= liveCushion) {
+            pace(1f)
+            caughtUp = true
+            inHand.clear()
+        } else if (!fast && low > liveCushion + if (caughtUp) 6_000 else 2_000) pace(1.05f)
     }
 
     /**
@@ -940,6 +952,9 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
 
         /** What "close to live" keeps in hand to begin with, in ms. */
         private const val LIVE_CUSHION = 4_000L
+
+        /** How many seconds of readings the low point of what is in hand is taken over: longer than a provider's lumps are apart. */
+        private const val LOW_POINT_SECONDS = 12
 
         private const val TAG = "TunerPlayer"
         private const val OPEN_TIMEOUT = 10_000L

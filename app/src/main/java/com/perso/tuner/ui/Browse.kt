@@ -163,7 +163,8 @@ fun HomeScreen(app: AppState) {
                                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(p.fraction).height(4.dp).drawBehind { drawRect(accent.value) })
                             }
                             Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Tx(p.title, 17, 800)
+                                // Titles saved before the tags some providers put first were recognised still carry them.
+                                Tx(com.perso.tuner.data.parseTitle(p.title).name, 17, 800)
                                 val left = minutesLabel(p.duration - p.position)
                                 Tx(if (p.kind == "movie") tr("Movie · %s left", left) else tr("%s · %s left", p.subtitle.substringBeforeLast(" · "), left), 15, color = LocalSub.current)
                             }

@@ -15,6 +15,7 @@ private val TRAILING_SQUARE = Regex("""\s*\[([^\[\]]+)]\s*$""")
 private val PIPE = Regex("""\s*\|\s*""")
 private val SPACES = Regex("""\s{2,}""")
 private val LEADING_TAG = Regex("""^\|\s*[^|]{1,8}\s*\|\s*""")
+private val LEADING_BLOCK = Regex("""^\|\s*([^|]{1,24}?)\s*\|\s*""")
 
 /** Providers love pipes ("FR SPORTS | DAZN| MAGNUS"), which read as capital I on a TV. */
 fun tidyName(raw: String): String = SPACES.replace(PIPE.replace(raw.trim().trim('|').trim(), " · "), " ")
@@ -36,6 +37,11 @@ fun parseTitle(raw: String): Title {
     var s = raw.trim()
     val tags = ArrayList<String>()
     var year: String? = null
+    // "|IMAX UHD| Avengers: Endgame": some providers put the tags first, between pipes (which read as capital I on a TV).
+    LEADING_BLOCK.find(s)?.let { m ->
+        val words = m.groupValues[1].uppercase().split(' ').filter { it.isNotEmpty() }
+        if (words.isNotEmpty() && words.all { it in QUALITIES || it in LANGUAGES }) { tags += words; s = s.removeRange(m.range).trimStart() }
+    }
     while (true) {
         // "[DOLBY VISION]", "[4K]"… whatever is in square brackets at the end is a tag.
         val square = TRAILING_SQUARE.find(s)

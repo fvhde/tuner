@@ -10,6 +10,9 @@ class ParsersTest {
     @Test
     fun `titles lose the tags providers append`() {
         assertEquals(Title("The Gallerist", listOf("MULTI", "FHD"), "2026"), parseTitle("The Gallerist (MULTI) FHD 2026"))
+        // Tags put first between pipes are tags too; a first word between pipes that isn't one is left alone.
+        assertEquals(Title("Avengers: Endgame", listOf("MULTI", "IMAX", "UHD"), "2019"), parseTitle("|IMAX UHD| Avengers: Endgame (MULTI) 2019"))
+        assertEquals("|Rec| 3", parseTitle("|Rec| 3").name)
         assertEquals(Title("Warm Bodies", listOf("DOLBY VISION"), "2013"), parseTitle("Warm Bodies - 2013 [DOLBY VISION]"))
         assertEquals(Title("Orgueil et Préjugés", listOf("MULTI", "FHD"), "2025"), parseTitle("Orgueil et Préjugés (2025) (MULTI) FHD"))
         assertEquals(Title("Young Sherlock", listOf("4K", "HDR10+"), null), parseTitle("Young Sherlock (4K) HDR10 PLUS"))
