@@ -330,7 +330,7 @@ private fun OsdCard(
     }
     // Nothing boxes the picture in: a shade rising from the bottom edge keeps the text readable, and the
     // title, the progress line and a row of round glass buttons float on it.
-    Box(Modifier.fillMaxSize().bleed().drawBehind { drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = .88f), startY = size.height * .40f)) })
+    Box(Modifier.fillMaxSize().bleed().drawBehind { drawRect(Brush.verticalGradient(0f to Color.Transparent, .5f to Color.Black.copy(alpha = .66f), 1f to Color.Black.copy(alpha = .93f), startY = size.height * .38f)) })
     Box(Modifier.fillMaxSize().padding(start = 44.dp, end = 44.dp, bottom = 30.dp), contentAlignment = Alignment.BottomCenter) {
         Column(Modifier.fillMaxWidth().tap { app.showOsd() }, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Bottom) {

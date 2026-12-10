@@ -88,7 +88,9 @@ fun TunerRoot(app: AppState) {
     SideEffect {
         glass.on = app.glass
         glass.clear = app.glassClear
-        glass.radius = intArrayOf(2, 4, 8)[app.glassBlur.coerceIn(0, 2)]
+        // Light glass shows what is behind it much more than the dark pane did, and the copy it shows can be three
+        // seconds old: blurred as little as before, a shape from the previous shot stood in the panel like a ghost.
+        glass.radius = (if (app.glassClear) intArrayOf(5, 9, 13) else intArrayOf(2, 4, 8))[app.glassBlur.coerceIn(0, 2)]
         glass.videoIsBehind(video && !windowed)
     }
 

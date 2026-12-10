@@ -175,8 +175,8 @@ class Glass {
                 // The tint is heavier the brighter the picture is: dark and middling scenes keep more than half of
                 // their light (the pane reads as glass, not as a dark box), while a bright pitch or snow is
                 // held down to where white text still stands out on it.
-                // (Light glass keeps nearly all of a dark scene, and half of a very bright one, which the wash then lifts.)
-                val keep = if (clear) 226 - (grey * 100 shr 8) else 150 - (grey * 58 shr 8)
+                // (Light glass keeps nearly all of a dark scene and two fifths of a white one: seen on an all-white studio set, half left white text too faint.)
+                val keep = if (clear) 226 - (grey * 122 shr 8) else 150 - (grey * 58 shr 8)
                 r = r * keep shr 8; g = g * keep shr 8; b = b * keep shr 8
                 src[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
             }

@@ -94,6 +94,8 @@ fun HomeScreen(app: AppState) {
     }
     // Dark only where the titles are: the picture itself is shown at full strength.
     Box(Modifier.fillMaxSize().bleed().background(Brush.horizontalGradient(0f to T.Base.copy(alpha = .8f), .6f to Color.Transparent, 1f to Color.Transparent)))
+    // And under the rows at the bottom, whose headings stand on the picture itself: over a white studio set they vanished.
+    Box(Modifier.fillMaxSize().bleed().background(Brush.verticalGradient(.42f to Color.Transparent, 1f to T.Base.copy(alpha = .82f))))
     TopNav(app, if (h.z == "nav") h.nav else -1)
     art?.match?.let { f ->
         Box(Modifier.fillMaxSize().padding(top = 128.dp, end = 76.dp), contentAlignment = Alignment.TopEnd) {
