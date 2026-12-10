@@ -24,6 +24,7 @@ Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from 
 
 **Movies and series**
 - Browse by poster, pick up where you stopped.
+- Sort a folder by date added, rating, year or title, keep one language version (VF, VOSTFR, MULTI…), and see a film once even when your provider lists it in 4K and in Full HD: its page lets you pick the version.
 - Sound in your language, subtitles only when you need them.
 
 **Football**

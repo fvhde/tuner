@@ -5,7 +5,7 @@ import java.util.Calendar
 /** A catalogue title split into the part people read and the tags providers glue onto it. */
 data class Title(val name: String, val tags: List<String>, val year: String?)
 
-private val LANGUAGES = setOf(
+internal val LANGUAGES = setOf(
     "MULTI", "FR", "VF", "VFF", "VFQ", "VFI", "VOSTFR", "VOST", "VO", "EN", "TRUEFRENCH", "FRENCH",
     "ES", "DE", "IT", "AR", "PT", "TR", "NL", "PL", "RU",
 )

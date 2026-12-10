@@ -5,9 +5,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.room.withTransaction
+import androidx.sqlite.db.SimpleSQLiteQuery
 import com.perso.tuner.text.tr
 import com.perso.tuner.text.trc
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -72,12 +77,15 @@ class Library(val categories: List<Category>, val channels: List<Channel>) {
 class VodIndex(
     val movieCategories: List<Category>,
     val seriesCategories: List<Category>,
-    private val movieCounts: Map<String, Int>,
-    private val seriesCounts: Map<String, Int>,
+    private val movieCounts: Map<String, KeyCount>,
+    private val seriesCounts: Map<String, KeyCount>,
 ) {
-    val movies: Int = movieCounts.values.sum()
-    val series: Int = seriesCounts.values.sum()
-    fun count(category: Category): Int = (if (category.kind == VOD) movieCounts else seriesCounts)[category.key] ?: 0
+    /** How many the provider lists. */
+    val movies: Int = movieCounts.values.sumOf { it.n }
+    val series: Int = seriesCounts.values.sumOf { it.n }
+
+    /** How many titles a folder shows: the copies of one film are one poster there. */
+    fun count(category: Category): Int = (if (category.kind == VOD) movieCounts else seriesCounts)[category.key]?.titles ?: 0
 
     companion object {
         val EMPTY = VodIndex(emptyList(), emptyList(), emptyMap(), emptyMap())
@@ -129,6 +137,9 @@ class Repo(context: Context) {
     var continueWatching by mutableStateOf(emptyList<Progress>())
         private set
 
+    /** For work nobody waits for, which must not end with the screen that happened to start it. */
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val movieInfo = HashMap<Int, MovieInfo>()
     private val seriesInfo = HashMap<Int, SeriesInfo>()
 
@@ -146,12 +157,53 @@ class Repo(context: Context) {
         vod = withContext(Dispatchers.IO) { readVodIndex() }
         refreshContinue()
         ready = true
+        // Not at once: the first seconds belong to the channel that starts playing.
+        background.launch { delay(2500); runCatching { keyCatalogue() } }
     }
 
     private suspend fun readVodIndex() = VodIndex(
         dao.categories(VOD), dao.categories(SERIES),
-        dao.movieCounts().associate { it.key to it.n }, dao.seriesCounts().associate { it.key to it.n },
+        dao.movieCounts().associateBy { it.key }, dao.seriesCounts().associateBy { it.key },
     )
+
+    /** A listing written by [listingSql] or one of its neighbours. */
+    suspend fun posters(query: Sql): List<PosterItem> = dao.posters(SimpleSQLiteQuery(query.text, query.args.toTypedArray()))
+
+    /**
+     * Gives the titles stored by a version of Tuner that kept no sort title, language or grouping key
+     * their own (see [catalogueKeys]), so that the catalogue a viewer already has is sorted, filtered
+     * and grouped like a freshly downloaded one without their doing anything. It runs once, in the
+     * background after the first launch that follows the update; later launches find nothing to do.
+     *
+     * In small batches: the database has a single writer, and the guide must be able to write
+     * between two of them. A launch cut short simply carries on at the next one.
+     * Returns how many titles were given their keys.
+     */
+    suspend fun keyCatalogue(batch: Int = 400): Int = withContext(Dispatchers.IO) {
+        var done = 0
+        var after = Int.MIN_VALUE
+        while (true) {
+            val rows = dao.unkeyedMovies(after, batch)
+            if (rows.isEmpty()) break
+            db.withTransaction { for (r in rows) catalogueKeys(r.name, r.year).let { dao.keyMovie(r.id, it.sortTitle, it.lang, it.groupKey) } }
+            after = rows.last().id
+            done += rows.size
+        }
+        after = Int.MIN_VALUE
+        while (true) {
+            val rows = dao.unkeyedSeries(after, batch)
+            if (rows.isEmpty()) break
+            db.withTransaction { for (r in rows) catalogueKeys(r.name, r.year).let { dao.keySeries(r.id, it.sortTitle, it.lang) } }
+            after = rows.last().id
+            done += rows.size
+        }
+        if (done > 0) {
+            // The folders' sizes change now that copies count as one, and the screens read their listing again.
+            val index = readVodIndex()
+            withContext(Dispatchers.Main) { vod = index }
+        }
+        done
+    }
 
     /**
      * Movies and series, after the channels: catalogues of 50k+ titles are common and take a while,
@@ -174,7 +226,10 @@ class Repo(context: Context) {
                 val movieCats = cats(VOD, api.vodCategories())
                 val movies = HashSet<Int>()
                 api.vodStreams { batch ->
-                    val rows = batch.mapIndexed { i, m -> Movie(m.id, m.name, m.poster, "$VOD:${m.categoryId ?: NONE}", m.rating, m.year, m.ext, m.added, movies.size + i) }
+                    val rows = batch.mapIndexed { i, m ->
+                        val keys = catalogueKeys(m.name, m.year)
+                        Movie(m.id, m.name, m.poster, "$VOD:${m.categoryId ?: NONE}", m.rating, m.year, m.ext, m.added, movies.size + i, keys.sortTitle, keys.lang, keys.groupKey)
+                    }
                     rows.forEach { movies += it.id }
                     dao.insertMovies(rows)
                 }
@@ -186,7 +241,10 @@ class Repo(context: Context) {
                 val seriesCats = cats(SERIES, api.seriesCategories())
                 val shows = HashSet<Int>()
                 api.seriesList { batch ->
-                    val rows = batch.mapIndexed { i, x -> Series(x.id, x.name, x.poster, "$SERIES:${x.categoryId ?: NONE}", x.rating, x.year, x.plot, x.genre, x.added, shows.size + i) }
+                    val rows = batch.mapIndexed { i, x ->
+                        val keys = catalogueKeys(x.name, x.year)
+                        Series(x.id, x.name, x.poster, "$SERIES:${x.categoryId ?: NONE}", x.rating, x.year, x.plot, x.genre, x.added, shows.size + i, keys.sortTitle, keys.lang)
+                    }
                     rows.forEach { shows += it.id }
                     dao.insertSeries(rows)
                 }

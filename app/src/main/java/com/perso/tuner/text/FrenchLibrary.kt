@@ -9,6 +9,9 @@ internal val FR_LIBRARY: Map<String, String> = mapOf(
     "Still downloading the catalogue…" to "Téléchargement du catalogue…", "%d title" to "%d titre", "%d titles" to "%d titres",
     "The catalogue is still downloading. It will show up here in a moment." to "Le catalogue se télécharge encore. Il apparaîtra ici dans un instant.",
     "Nothing in this folder." to "Ce dossier est vide.",
+    // How a provider folder is shown: the order, and the language version kept.
+    "Sort" to "Trier", "Provider order" to "Ordre du fournisseur", "Best rated" to "Mieux notés", "Year" to "Année", "A–Z" to "A–Z",
+    "Version" to "Version", "version|All" to "Toutes", "%d version" to "%d version", "%d versions" to "%d versions",
     // A film's page, a series' page.
     "Play" to "Lire", "Resume" to "Reprendre", "From start" to "Depuis le début", "Save" to "Ajouter",
     "Director" to "Réalisation", "Cast" to "Avec", "%s left" to "Reste %s", "%dh %sm" to "%d h %s", "More like this" to "À voir aussi",

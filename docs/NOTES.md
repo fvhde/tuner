@@ -99,6 +99,55 @@ schedule, and the first sessions are slower. `./gradlew testDebugUnitTest` runs 
   melting into the background.
 - `ui/Motion` — focus fades, and `SlidingList`: the long lists glide under a fixed white cursor.
 
+## Films and series: order, language version, copies
+
+A provider folder of Movies or Series has two controls above its posters, between the folder's name
+and its size: **Sort** (the provider's order, recently added, best rated, year, A–Z) and **Version**
+(the language versions the folder's titles name: VF, VOSTFR, MULTI…, shown only when there are some).
+▲ from the first row of posters reaches them, ◀ ▶ goes from one to the other, OK moves the one in
+focus to its next value and the folder is read again; ▼ returns to the posters, and the top menu is
+one more ▲ away (or Back, as everywhere). Both are remembered, Movies and Series each their own
+(`Prefs.movieSort`…). A folder none of whose titles is in the remembered version shows everything.
+"Recently added", "Continue watching" and the viewer's own folders keep their own order.
+
+A film the provider lists several times (a 4K copy and a Full HD one, a VF and a VOSTFR, sometimes
+in different folders) is one poster in a listing, and its page has a row of versions above the
+buttons ("FHD · MULTI", "4K · MULTI": ▲ from the buttons, ◀ ▶ to put another copy on the page, ▼ or
+OK back to Play). The page opens on the copy being watched if there is one, else on the very copy a
+search result named, else on the preferred one: Full HD, then 4K, HD, a copy that doesn't say, SD
+(`versionRank`), within the language the listing is held to. Where the viewer stopped is kept per
+copy, as before (`progress` is keyed by the copy played), so Resume and "Continue watching" follow
+whichever copy was watched. Saving a film to a folder offers the copy that is already in one
+(`Vod.saveMovie`), so that two copies of it don't end up side by side. The versions of a *series*
+stay separate entries: grouping them would mean one page for several lists of episodes.
+
+How, and why that way:
+
+- Nothing is worked out while browsing: a folder can hold thousands of titles and the TV is slow.
+  When a title is stored, `catalogueKeys` (`data/Catalogue.kt`) works out from its name what the
+  listings need and it is kept beside it: `sortTitle` (the title without tags, case or accents),
+  `lang` (the language version, "FR", "FRENCH", "TRUEFRENCH"… all read as "VF") and, for films,
+  `groupKey` (title and year: what copies share). The listings are then one SQL query each
+  (`listingSql`, run through the DAO's `@RawQuery`), ordered, filtered and grouped by SQLite.
+- Two entries are copies of one film only when they have the same title *and* a year: without a
+  year the key is null and the film stands alone, rather than a remake being folded into its original.
+- A film's line is drawn from one of its copies. SQLite takes the other columns from the row that
+  holds the `MIN()` or `MAX()` when a query has exactly one of them: each order has exactly one, and
+  it names the copy wanted (the first in the provider's order, the latest added, the best rated).
+- The database went from version 3 to 4 for this. The migration (`MIGRATION_3_4_SQL` in `data/Db.kt`)
+  only adds columns and an index: no row is rewritten, nothing of the viewer's is touched. The titles
+  already stored get their keys from `Repo.keyCatalogue`, in the background a couple of seconds after
+  the first launch that follows the update, in batches of 400 so that the guide can write in between.
+  Until it has finished, a title is listed as one without a language that stands alone; when it has,
+  the folder on screen is read again (`Vod.watchCatalogue`, which also does so when a download ends).
+- Room writes the layout of each version of the database to `app/schemas`. `MigrationTest` builds
+  version 3 from its file in a real SQLite (the `sqlite-jdbc` test library), fills every table, runs
+  the migration and compares what is left with a database version 4 creates: the rows must all be
+  there and the layout exactly the new one, because Room refuses to open a database that differs from
+  its entities. A later change to the entities needs its own migration and its lines in that test;
+  the destructive fallback in `TunerDb.open` is only still there for databases older than version 2.
+  `CatalogueTest` runs the listings' SQL the same way.
+
 ## Playback that doesn't give up
 
 `player/TunerPlayer` treats every way a stream can fail the same way: reconnect, sooner at first and
