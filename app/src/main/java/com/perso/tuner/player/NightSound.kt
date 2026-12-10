@@ -44,6 +44,9 @@ class NightSound : BaseAudioProcessor() {
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+        // The chain also calls with nothing to give (while it drains): the empty buffer it hands over then is
+        // the very one an output of no size would be, and a buffer can't be copied into itself.
+        if (!inputBuffer.hasRemaining()) return
         val out = replaceOutputBuffer(inputBuffer.remaining())
         if (!on) {
             out.put(inputBuffer)

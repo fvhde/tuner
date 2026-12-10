@@ -31,14 +31,14 @@ internal val FR_APP: Map<String, String> = mapOf(
     "This channel has no stream address" to "Cette chaîne n'a pas d'adresse de flux",
     "No subtitles on this channel" to "Pas de sous-titres sur cette chaîne", "No other audio track on this channel" to "Pas d'autre piste audio sur cette chaîne",
     // Picture shape, night sound, close to live.
-    "Picture" to "Image", "As sent" to "D'origine", "Fill the screen" to "Plein écran", "16:9" to "16:9", "4:3" to "4:3",
+    "Picture" to "Image", "As sent" to "D'origine", "Fill the screen" to "Plein écran", "Zoom" to "Zoom", "16:9" to "16:9", "4:3" to "4:3",
     "◀ ▶  The picture's shape, remembered for this channel" to "◀ ▶  Le format de l'image, mémorisé pour cette chaîne",
     "Night sound" to "Son de nuit", "OK  Voices lifted, loud passages held down" to "OK  Voix renforcées, passages forts atténués",
-    "Lifts voices and holds loud passages down: for late evenings, and films whose dialogue is too quiet on TV speakers." to
-        "Renforce les voix et atténue les passages forts : pour les soirées, et les films aux dialogues trop faibles sur les haut-parleurs du téléviseur.",
+    "Lifts voices and holds loud passages down: for late evenings, and films whose dialogue is too quiet." to
+        "Renforce les voix et atténue les passages forts : pour le soir, et les films aux dialogues trop faibles.",
     "Close to live" to "Proche du direct",
-    "After a channel opens, live TV plays slightly faster for a minute or two, then stays about 4 seconds behind the provider instead of 15. Turn it off if channels stall." to
-        "À l'ouverture d'une chaîne, le direct est lu un peu plus vite pendant une à deux minutes, puis reste à environ 4 secondes du fournisseur au lieu de 15. Désactivez si les chaînes se figent.",
+    "Live TV plays slightly faster for a minute after a channel opens, then stays about 4 s behind the provider instead of 15." to
+        "Le direct est lu un peu plus vite après l'ouverture d'une chaîne, puis reste à 4 s du fournisseur au lieu de 15.",
     "catching up with live" to "rattrape le direct",
     // Football: the hub's day headings, following a club, reminders, goals.
     "TODAY · %s" to "AUJOURD'HUI · %s", "TOMORROW · %s" to "DEMAIN · %s", "YESTERDAY · RESULTS" to "HIER · RÉSULTATS",
@@ -77,8 +77,8 @@ internal val FR_APP: Map<String, String> = mapOf(
     "This screen only runs at %s Hz: there is nothing to switch to" to "Cet écran ne fonctionne qu'à %s Hz : il n'y a rien à changer",
     "The screen takes the rhythm of what plays (50 Hz for French TV, 24 Hz for films). This screen offers %s Hz." to
         "L'écran suit le rythme de la vidéo (50 Hz pour la TV française, 24 Hz pour les films). Cet écran propose %s Hz.",
-    "For lips and voices out of step. It is set while watching: the last button of the player's bar. OK here puts it back to none." to
-        "Quand les voix ne suivent pas les lèvres. Il se règle pendant la lecture : dernier bouton de la barre du lecteur. OK ici le remet à zéro.",
+    "For lips and voices out of step. Set it while watching, from the last button of the player's bar. OK here resets it." to
+        "Quand les voix ne suivent pas les lèvres. Se règle pendant la lecture, dernier bouton de la barre. OK ici : zéro.",
     // Settings › Football.
     "API-Football key" to "Clé API-Football",
     "Your own free key from api-football.com: fixtures, scores, line-ups and match stats" to "Votre clé gratuite api-football.com : matchs, scores, compositions et stats",

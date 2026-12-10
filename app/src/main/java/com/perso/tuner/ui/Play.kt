@@ -183,7 +183,7 @@ private fun InfoPanel(app: AppState) {
         tr("Picture") to listOfNotNull(i.picture, i.frameRate.takeIf { it > 0f }?.let { tr("%s a second", hz(it)) }, i.hdr).joinToString(" · ").ifEmpty { trc("picture", "None") },
         i.pictureDecoder?.let { tr("Picture decoder") to "$it · " + tr(if (i.softwarePicture) "software" else "the TV's chip") },
         tr("Sound") to listOfNotNull(i.sound, i.soundLanguage).joinToString(" · ").ifEmpty { trc("sound", "None") },
-        i.soundDecoder?.let { tr("Sound decoder") to it },
+        (i.soundDecoder ?: tr("the TV itself (passed through)").takeIf { i.passedThrough })?.let { tr("Sound decoder") to it },
         tr("Stream") to listOfNotNull(i.container, i.megabits.takeIf { it > 0f }?.let { tr("%s Mbit/s arriving", "%.1f".format(Lang.locale, it)) }).joinToString(" · ").ifEmpty { "—" },
         tr("Buffer") to tr("%s s in hand", "%.1f".format(Lang.locale, i.bufferMs / 1000f)) + if (i.catchingUp) " · " + tr("catching up with live") else "",
         tr("Dropped frames") to i.dropped.toString(),

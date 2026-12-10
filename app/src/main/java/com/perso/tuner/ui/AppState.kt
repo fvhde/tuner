@@ -73,10 +73,12 @@ const val SCORES_PER_PAGE = 8
 
 /**
  * The shapes a picture can be given: as the stream declares it; enlarged until it fills the screen (what
- * sticks out is cut: the black bars of a wide film, or the sides of an old 4:3 programme); or held to one
- * of the two TV shapes, for a channel whose stream declares the wrong one and shows everybody too thin or too wide.
+ * sticks out is cut: the sides of an old 4:3 programme, the bars of a film file wider than the screen);
+ * enlarged by a third, for a wide film a channel broadcasts with its black bars inside the picture; or
+ * held to one of the two TV shapes, for a channel whose stream declares the wrong one and shows everybody
+ * too thin or too wide.
  */
-val PICTURE_MODES = listOf("As sent", "Fill the screen", "16:9", "4:3")
+val PICTURE_MODES = listOf("As sent", "Fill the screen", "Zoom", "16:9", "4:3")
 
 data class SettingsState(val z: String = "cat", val nav: Int = 0, val cat: Int = 0, val i: Int = 0)
 data class SetupState(
@@ -1864,12 +1866,12 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                 },
                 SetRow(
                     tr("Close to live"),
-                    tr("After a channel opens, live TV plays slightly faster for a minute or two, then stays about 4 seconds behind the provider instead of 15. Turn it off if channels stall."),
+                    tr("Live TV plays slightly faster for a minute after a channel opens, then stays about 4 s behind the provider instead of 15."),
                     "toggle", on = closeToLive,
                 ) { closeToLive = !closeToLive; player.closeToLive = closeToLive; repo.prefs.closeToLive = closeToLive },
-                SetRow(tr("Night sound"), tr("Lifts voices and holds loud passages down: for late evenings, and films whose dialogue is too quiet on TV speakers."), "toggle", on = nightSound) { toggleNightSound() },
+                SetRow(tr("Night sound"), tr("Lifts voices and holds loud passages down: for late evenings, and films whose dialogue is too quiet."), "toggle", on = nightSound) { toggleNightSound() },
                 SetRow(
-                    tr("Sound delay"), tr("For lips and voices out of step. It is set while watching: the last button of the player's bar. OK here puts it back to none."),
+                    tr("Sound delay"), tr("For lips and voices out of step. Set it while watching, from the last button of the player's bar. OK here resets it."),
                     "value", soundDelayLabel(),
                 ) { nudgeSound(0) },
             )

@@ -84,12 +84,14 @@ fun VideoSurface(player: TunerPlayer, frost: Boolean, window: Boolean = false, s
     BoxWithConstraints(frame.background(Color.Black), contentAlignment = Alignment.Center) {
         // The shape the viewer asked for where the stream's own isn't wanted (see PICTURE_MODES). The guide's small window always shows the whole picture.
         val asked = if (window) 0 else shape
-        val aspect = when (asked) { 2 -> 16f / 9f; 3 -> 4f / 3f; else -> player.aspect }
+        val aspect = when (asked) { 3 -> 16f / 9f; 4 -> 4f / 3f; else -> player.aspect }
         val screen = maxWidth / maxHeight
         val size = when {
             aspect <= 0f -> Modifier.fillMaxSize()
             // Filling the screen: the picture keeps its shape and grows until no bar is left; what sticks out is beyond the screen's edge.
             asked == 1 -> if (aspect > screen) Modifier.requiredSize(maxHeight * aspect, maxHeight) else Modifier.requiredSize(maxWidth, maxWidth / aspect)
+            // Zoom: a third larger than it fits, which is what takes a 2.35 film's bars off a 16:9 broadcast.
+            asked == 2 -> (if (aspect > screen) maxWidth to maxWidth / aspect else maxHeight * aspect to maxHeight).let { (w, h) -> Modifier.requiredSize(w * ZOOM, h * ZOOM) }
             else -> Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 16f / 9f)
         }
         AndroidView(
@@ -106,6 +108,8 @@ fun VideoSurface(player: TunerPlayer, frost: Boolean, window: Boolean = false, s
         )
     }
 }
+
+private const val ZOOM = 1.33f
 
 /** A progress bar. With no [fill] given it is drawn in the accent colour of the moment. */
 @Composable

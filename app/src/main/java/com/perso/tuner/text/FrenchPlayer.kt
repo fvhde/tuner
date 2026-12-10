@@ -35,7 +35,7 @@ internal val FR_PLAYER = mapOf(
     // The info panel.
     "Picture" to "Image", "%s a second" to "%s images/s", "picture|None" to "Aucune", "sound|None" to "Aucun",
     "Picture decoder" to "Décodeur image", "software" to "logiciel", "the TV's chip" to "puce du téléviseur",
-    "Sound" to "Son", "Sound decoder" to "Décodeur son", "Stream" to "Flux", "%s Mbit/s arriving" to "%s Mbit/s reçus",
+    "Sound" to "Son", "Sound decoder" to "Décodeur son", "the TV itself (passed through)" to "le téléviseur (son transmis tel quel)", "Stream" to "Flux", "%s Mbit/s arriving" to "%s Mbit/s reçus",
     "Buffer" to "Tampon", "%s s in hand" to "%s s d'avance", "Dropped frames" to "Images perdues",
     "Screen" to "Écran", "in step with the video" to "au rythme de la vidéo", "not in step with the video" to "pas au rythme de la vidéo",
     "Sound delay" to "Décalage du son",

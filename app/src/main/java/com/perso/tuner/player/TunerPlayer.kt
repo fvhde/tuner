@@ -88,6 +88,8 @@ data class PlaybackInfo(
     /** "Dolby Digital+ 5.1", and its language. (Not its sampling rate: streams in HE-AAC declare half of what is heard.) */
     val sound: String?, val soundLanguage: String?,
     val soundDecoder: String?,
+    /** The sound goes to the TV still encoded (Dolby, DTS) and the TV decodes it. */
+    val passedThrough: Boolean = false,
     /** "MPEG-TS", "HLS", "Matroska"… as far as the address tells. */
     val container: String?,
     /** What arrived over the last seconds, in megabits a second; for live TV that is the stream's own rate. */
@@ -182,8 +184,26 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     /** Voices lifted and loud passages held down, for late evenings and TV speakers (see [NightSound]). */
     var nightSound: Boolean
         get() = night.on
-        set(v) { night.on = v }
+        set(v) { night.on = v; soundPathChanged() }
     private val night = NightSound()
+
+    /**
+     * True while the sound has to reach the player as plain samples. A TV takes Dolby and DTS sound as it
+     * comes and decodes it itself (pass-through), and what is passed through can be neither reworked
+     * ([NightSound]) nor played faster ([closeToLive]). While either is wanted, the sink says it takes plain
+     * sound only, and the track is decoded here (by the TV's decoder, else the bundled one).
+     */
+    @Volatile
+    private var plainSound = false
+
+    private fun wantsPlainSound() = night.on || (closeToLive && live)
+
+    /** Whether the sound is passed through is settled when a stream opens: what is playing is opened again when that has to change. */
+    private fun soundPathChanged() {
+        if (urls.isEmpty() || status is PlayStatus.Failed || wantsPlainSound() == plainSound) return
+        val mime = exo.audioFormat?.sampleMimeType.orEmpty()
+        if (listOf("ac3", "ac4", "dts", "true-hd").any { it in mime }) open() else plainSound = wantsPlainSound()
+    }
 
     /**
      * Live TV kept close to the newest picture the provider has sent. A provider opens a channel with a
@@ -192,7 +212,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
      * pitch) until only [liveCushion] is left in hand, then at its own pace.
      */
     var closeToLive = false
-        set(v) { field = v; if (!v) pace(1f) }
+        set(v) { field = v; if (!v) pace(1f); soundPathChanged() }
 
     /** What is kept in hand in that mode, in ms. It doubles each time the stream runs dry: a line that stalls needs more. */
     private var liveCushion = LIVE_CUSHION
@@ -429,6 +449,9 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
             freshSurface?.invoke()
         }
         frameClock.restart()
+        plainSound = wantsPlainSound()
+        pictureDecoder = null
+        soundDecoder = null
         if (live) exo.setMediaItem(item) else exo.setMediaItem(item, resumeAt)
         exo.prepare()
         exo.playWhenReady = !paused
@@ -808,6 +831,11 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     private inner class Shifted(sink: AudioSink) : ForwardingAudioSink(sink) {
         override fun getCurrentPositionUs(sourceEnded: Boolean): Long =
             super.getCurrentPositionUs(sourceEnded).let { if (it == AudioSink.CURRENT_POSITION_NOT_SET) it else it + soundDelayUs }
+
+        // Refusing sound that is still encoded is what makes the renderers decode it (see [plainSound]).
+        private fun encoded(format: Format) = plainSound && format.sampleMimeType != MimeTypes.AUDIO_RAW
+        override fun supportsFormat(format: Format): Boolean = !encoded(format) && super.supportsFormat(format)
+        override fun getFormatSupport(format: Format): Int = if (encoded(format)) AudioSink.SINK_FORMAT_UNSUPPORTED else super.getFormatSupport(format)
     }
 
     /** Counts what arrives from the provider, for the info panel's megabits a second. */
@@ -839,7 +867,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
             softwarePicture = pictureDecoder?.let(::isSoftware) == true,
             sound = audio?.let(::soundName),
             soundLanguage = audio?.language?.takeIf { it != "und" }?.let { Locale(it).getDisplayLanguage(Locale(it)) }?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() },
-            soundDecoder = soundDecoder.takeIf { audio != null },
+            soundDecoder = soundDecoder.takeIf { audio != null }, passedThrough = audio != null && soundDecoder == null && status == PlayStatus.Playing,
             container = when {
                 forceHls || url.endsWith(".m3u8") -> "HLS"
                 url.endsWith(".ts") -> "MPEG-TS"
