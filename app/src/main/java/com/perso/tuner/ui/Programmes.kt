@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 import com.perso.tuner.data.Channel
 import com.perso.tuner.data.FolderRef
 import com.perso.tuner.data.FoundProgramme
-import com.perso.tuner.data.foldTitle
+import com.perso.tuner.data.foldGuideTitle
 import com.perso.tuner.data.providerGuideUrl
 import com.perso.tuner.text.Lang
 import com.perso.tuner.text.tr
@@ -171,7 +171,7 @@ class Programmes(private val app: AppState) {
     fun search(text: String) {
         job?.cancel()
         found = emptyList()
-        val needle = foldTitle(text)
+        val needle = foldGuideTitle(text)
         if (needle.count { it != ' ' } < GUIDE_SEARCH_LETTERS || providerGuideUrl(app.repo.playlist) == null) { searching = 0; return }
         searching = 1
         job = app.scope.launch {

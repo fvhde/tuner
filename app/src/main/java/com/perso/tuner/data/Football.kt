@@ -743,7 +743,7 @@ fun eventChannels(home: String, away: String, pool: List<Pair<Channel, String>>,
  * The free plan allows 100 calls a day, so everything is cached and nothing polls faster than it must:
  * a day's fixtures are one call, a match's events + statistics + line-ups are one call.
  */
-class Football(private val repo: Repo, private val scope: CoroutineScope, private val cacheDir: File) {
+class Football(private val repo: Repo, private val scope: CoroutineScope, private val cacheDir: File, private val guide: ProviderGuide) {
     var fixtures by mutableStateOf(emptyList<Fixture>())
         private set
 
@@ -1444,25 +1444,10 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
      * only listed on a foreign sports channel, so every visible channel is looked at; nothing but the
      * hits is kept in memory.
      */
-    private fun scanGuide(list: List<Fixture>): Map<Int, Set<String>> {
-        val p = repo.playlist ?: return emptyMap()
-        val url = if (p.isXtream) {
-            "${p.server}/xmltv.php".toHttpUrlOrNull()?.newBuilder()?.addQueryParameter("username", p.user)?.addQueryParameter("password", p.pass)?.build()?.toString()
-        } else p.epgUrl.takeIf { it.isNotBlank() }
-        url ?: return emptyMap()
-        val file = File(cacheDir, "football-guide.xml")
-        if (!file.exists() || System.currentTimeMillis() - file.lastModified() > 6 * HOUR) {
-            try {
-                repo.http.newCall(Request.Builder().url(url).build()).execute().use { res ->
-                    if (!res.isSuccessful) throw IOException("HTTP ${res.code}")
-                    val part = File(cacheDir, file.name + ".part")
-                    res.body!!.byteStream().use { input -> part.outputStream().use { input.copyTo(it, 1 shl 16) } }
-                    if (!part.renameTo(file)) { part.copyTo(file, overwrite = true); part.delete() }
-                }
-            } catch (e: Exception) {
-                if (!file.exists()) throw e
-            }
-        }
+    private suspend fun scanGuide(list: List<Fixture>): Map<Int, Set<String>> {
+        if (providerGuideUrl(repo.playlist) == null) return emptyMap()
+        // The same copy of the guide the Guide and Search read (see [ProviderGuide]): one download for all of them.
+        val file = guide.get() ?: throw IOException(tr("the provider didn't send it"))
         val wanted = repo.library.visibleChannels.mapNotNullTo(HashSet()) { it.epgId?.takeIf(String::isNotBlank) }
         val from = list.minOf { it.kickoff } - 3 * HOUR
         val to = list.maxOf { it.kickoff } + HOUR

@@ -13,7 +13,7 @@ class TunerApp : Application() {
     val repo by lazy { Repo(this) }
     val epg by lazy { Epg(repo, scope, cacheDir) }
     val player by lazy { TunerPlayer(this, repo.http, scope) }
-    val football by lazy { com.perso.tuner.data.Football(repo, scope, cacheDir) }
+    val football by lazy { com.perso.tuner.data.Football(repo, scope, cacheDir, epg.whole) }
     val updater by lazy { com.perso.tuner.data.Updater(this, repo.http) }
     val state by lazy { AppState(repo, epg, player, football, updater, scope) }
     var started = false

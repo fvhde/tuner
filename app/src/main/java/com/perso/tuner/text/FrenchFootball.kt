@@ -96,7 +96,7 @@ internal val FR_FOOTBALL: Map<String, String> = mapOf(
     // The one-field prompt.
     "%s · ↵ or Back when you are done" to "%s · ↵ ou Retour pour terminer",
     // The data layer: the guide scan, what went wrong, and where the day's calls went.
-    "Reading your guide to find the channels…" to "Recherche des chaînes dans votre guide…", "Your guide couldn't be read (%s)" to "Impossible de lire votre guide (%s)",
+    "Reading your guide to find the channels…" to "Recherche des chaînes dans votre guide…", "the provider didn't send it" to "le fournisseur ne l'a pas envoyé", "Your guide couldn't be read (%s)" to "Impossible de lire votre guide (%s)",
     "Today's free calls to API-Football are used up. They come back at %s." to "Les appels gratuits du jour à API-Football sont épuisés. Ils reviennent à %s.",
     "Fixtures couldn't be loaded" to "Impossible de charger les matchs",
     "The football data address isn't valid" to "L'adresse des données de football n'est pas valide",

@@ -204,7 +204,7 @@ private fun secondLetter(c: Char): Char = when (c) {
     else -> '\u0000'
 }
 
-/** Writes the first [n] characters of [src] into [out] as [foldTitle] folds them; [out] has room for twice [n]. Returns how many it wrote. */
+/** Writes the first [n] characters of [src] into [out] as [foldGuideTitle] folds them; [out] has room for twice [n]. Returns how many it wrote. */
 private fun foldInto(src: CharArray, n: Int, out: CharArray): Int {
     var m = 0
     for (i in 0 until n) {
@@ -232,7 +232,7 @@ private fun foldInto(src: CharArray, n: Int, out: CharArray): Int {
  * accents, and one space for whatever is neither a letter nor a digit. "L'Équipe du soir" is
  * "l equipe du soir", so "equipe" finds it, and so does "l equipe" from a keyboard with no apostrophe.
  */
-fun foldTitle(text: String): String {
+fun foldGuideTitle(text: String): String {
     val src = text.toCharArray()
     val out = CharArray(src.size * 2)
     return String(out, 0, foldInto(src, src.size, out))
@@ -270,7 +270,7 @@ class GuideBlock internal constructor() {
     fun desc(): String? = text(DESC)
 
     /**
-     * Whether the title, folded as [foldTitle] folds, has [needle] in it ([needle] is folded already).
+     * Whether the title, folded as [foldGuideTitle] folds, has [needle] in it ([needle] is folded already).
      * Nothing is allocated: a search asks this of every programme of two days.
      */
     fun titleHas(needle: String): Boolean {
@@ -655,7 +655,7 @@ fun readProgrammes(input: InputStream, ids: Set<String>, from: Long, to: Long, a
 data class FoundProgramme(val channel: Channel, val start: Long, val end: Long, val title: String)
 
 /**
- * The programmes whose title has [needle] in it (see [foldTitle]), on air at [now] or starting before
+ * The programmes whose title has [needle] in it (see [foldGuideTitle]), on air at [now] or starting before
  * [until], on the channels of [byGuideId] (the guide's channel id to the channel it is shown as).
  * Those on air come first, then the soonest, [limit] in all. A programme shown again later on the same
  * channel is one answer, its next showing, and so is one found under several qualities of a channel
@@ -670,14 +670,14 @@ fun findProgrammes(
     limit: Int,
     alive: () -> Boolean = { true },
 ): List<FoundProgramme> {
-    val wanted = foldTitle(needle)
+    val wanted = foldGuideTitle(needle)
     if (wanted.isEmpty()) return emptyList()
     val best = HashMap<String, FoundProgramme>()
     scanProgrammes(input, now, until, { it in byGuideId }, alive) { b ->
         if (!b.titleHas(wanted)) return@scanProgrammes
         val title = b.title() ?: return@scanProgrammes
         val channel = byGuideId.getValue(b.channel)
-        val key = guideName(channel.name).ifEmpty { channel.key } + "\n" + foldTitle(title)
+        val key = guideName(channel.name).ifEmpty { channel.key } + "\n" + foldGuideTitle(title)
         val held = best[key]
         // A few letters can match half the guide: past this many different answers only sooner showings of those are taken.
         if (held == null && best.size >= MAX_FOUND) return@scanProgrammes

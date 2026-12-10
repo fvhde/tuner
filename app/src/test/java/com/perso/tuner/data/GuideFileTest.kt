@@ -80,14 +80,14 @@ class GuideFileTest {
 
     @Test
     fun `titles are compared without accents, capitals or punctuation`() {
-        assertEquals("l equipe du soir", foldTitle("L'Équipe du soir"))
-        assertEquals("n oubliez pas les paroles", foldTitle("N’oubliez pas les paroles !"))
-        assertEquals("coeur de foret", foldTitle("  CŒUR de forêt…"))
-        assertEquals("c a vous la suite", foldTitle("C à vous, la suite"))
-        assertEquals("20h30 le dimanche", foldTitle("20h30 – le dimanche"))
+        assertEquals("l equipe du soir", foldGuideTitle("L'Équipe du soir"))
+        assertEquals("n oubliez pas les paroles", foldGuideTitle("N’oubliez pas les paroles !"))
+        assertEquals("coeur de foret", foldGuideTitle("  CŒUR de forêt…"))
+        assertEquals("c a vous la suite", foldGuideTitle("C à vous, la suite"))
+        assertEquals("20h30 le dimanche", foldGuideTitle("20h30 – le dimanche"))
         // An accent written as a character of its own, as some files have it.
-        assertEquals("equipe", foldTitle("Équipe"))
-        assertEquals("", foldTitle(" - ! "))
+        assertEquals("equipe", foldGuideTitle("Équipe"))
+        assertEquals("", foldGuideTitle(" - ! "))
     }
 
     @Test
