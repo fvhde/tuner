@@ -1957,10 +1957,10 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                     backdropHue = (backdropHue + 1) % BACKDROP_HUES.size; repo.prefs.backdropHue = backdropHue
                 }.takeIf { BACKDROPS[backdrop] != "Black" },
                 SetRow(
-                    tr("Panel style"), tr("Clear glass lets what is behind show through; frosted glass darkens it for easier reading; solid is the lightest for the TV."),
-                    "value", tr(if (!glass) "Solid" else if (glassClear) "Clear glass" else "Frosted glass"),
+                    tr("Panel style"), tr("Glass takes the light and colour of what is behind it; dark glass is easier to read over a bright picture; solid is the lightest for the TV."),
+                    "value", tr(if (!glass) "Solid" else if (glassClear) "Glass" else "Dark glass"),
                 ) {
-                    // Clear glass, then frosted, then solid.
+                    // Glass, then dark glass, then solid.
                     if (!glass) { glass = true; glassClear = true } else if (glassClear) glassClear = false else glass = false
                     repo.prefs.glass = glass; repo.prefs.glassClear = glassClear
                 },

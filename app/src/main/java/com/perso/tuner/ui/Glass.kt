@@ -55,9 +55,10 @@ class Glass {
     var on by mutableStateOf(true)
 
     /**
-     * Clear glass rather than frosted: the pane is barely tinted and what is behind it shows through,
-     * softened; it is its edge, thick and catching the light, that says it is glass (drawn by `panel`).
-     * Frosted is the darker pane, for whoever finds text hard to read on the clear one.
+     * Light glass rather than dark: what is behind the pane is blurred as before but hardly darkened, and a
+     * grey-white wash is laid over it, so a pane is lighter than what surrounds it and takes the colour of
+     * what is behind it (a smoky pane over a dark scene, an orange one over a sunset). Dark glass is the
+     * near-black pane, for whoever finds text hard to read on the light one.
      */
     var clear by mutableStateOf(true)
 
@@ -122,7 +123,7 @@ class Glass {
         // Over video the blurred frame is not opaque: a little of the live picture comes through a dark
         // veil. The frame is always a few seconds old, so on a cut the panel reacts at once (through
         // the bleed) and the blur then eases over to the new scene, instead of sitting on stale colours.
-        // Clear glass lets half of the live picture through a light veil; frosted glass, about a seventh through a dark one.
+        // Either glass lets about a seventh of the live picture through its blurred copy of it.
         val solidity = if (!videoBehind) 1f else if (clear) SOLIDITY_CLEAR else SOLIDITY
         val veil = if (clear) VEIL_CLEAR else VEIL
         val plain = if (clear) PLAIN_CLEAR else PLAIN
@@ -143,11 +144,11 @@ class Glass {
         // not enough for an on-screen ticker behind a panel to fight with the panel's own text.
         private const val VEIL = .34f
         private const val SOLIDITY = .78f
-        // The clear pane: a light veil, half of the live picture through it, and over the menus' own art hardly a tint.
-        private const val PLAIN_CLEAR = .34f
-        private const val VEIL_CLEAR = .16f
-        private const val SOLIDITY_CLEAR = .5f
-        private const val ART_CLEAR = .16f
+        // The light pane: the same share of the live picture through it, under a lighter veil; over the menus' own art, hardly a tint.
+        private const val PLAIN_CLEAR = .46f
+        private const val VEIL_CLEAR = .22f
+        private const val SOLIDITY_CLEAR = .86f
+        private const val ART_CLEAR = .08f
         const val W = 160
         const val H = 90
         // Near black and neutral: a tint with a colour of its own (it used to be a blue-grey) greys out whatever is behind it.
@@ -174,8 +175,8 @@ class Glass {
                 // The tint is heavier the brighter the picture is: dark and middling scenes keep more than half of
                 // their light (the pane reads as glass, not as a dark box), while a bright pitch or snow is
                 // held down to where white text still stands out on it.
-                // (Clear glass keeps nearly all of it, and still takes the top off what is very bright.)
-                val keep = if (clear) 232 - (grey * 84 shr 8) else 150 - (grey * 58 shr 8)
+                // (Light glass keeps nearly all of a dark scene, and half of a very bright one, which the wash then lifts.)
+                val keep = if (clear) 226 - (grey * 100 shr 8) else 150 - (grey * 58 shr 8)
                 r = r * keep shr 8; g = g * keep shr 8; b = b * keep shr 8
                 src[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
             }

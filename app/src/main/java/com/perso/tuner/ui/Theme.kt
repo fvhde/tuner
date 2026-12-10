@@ -158,7 +158,11 @@ fun Modifier.panel(radius: Int = 22, color: Color = T.Surface, border: Color = T
     val shape = RoundedCornerShape(radius.dp)
     if (color != T.Surface) return clip(shape).background(color).border(1.dp, border, shape)
     // A pane of glass: a soft shadow around it, the light it catches along its top edge, and a rim that is brighter at the top.
-    val rim = Brush.verticalGradient(listOf(border.copy(alpha = (border.alpha * 3f).coerceAtMost(1f)), border.copy(alpha = border.alpha * .6f)))
+    // The rim: a thin line of light, brightest where the light falls (top-left), faint along the sides, and lifting again a little at the bottom-right.
+    val rim = Brush.linearGradient(
+        0f to border.copy(alpha = (border.alpha * 3.2f).coerceAtMost(1f)), .35f to border.copy(alpha = border.alpha * 1.1f),
+        .75f to border.copy(alpha = border.alpha * .7f), 1f to border.copy(alpha = border.alpha * 1.6f),
+    )
     return lift(radius).clip(shape).surface(radius).border(1.dp, rim, shape)
 }
 
@@ -215,32 +219,27 @@ private fun Modifier.surface(radius: Int): Modifier = composed {
     var at by remember { mutableStateOf(Offset.Zero) }
     onGloballyPositioned { at = it.positionInRoot() - glass.origin }.drawBehind {
         glass.draw(this, at)
-        // A faint frost over the whole pane, so that over a dark scene it is still a pane and not a hole.
-        drawRect(Color.White.copy(alpha = if (glass.clear) .06f else .035f))
         if (!glass.clear) {
-            // Frosted: the light along the top edge.
+            // Dark glass: a faint frost, so that over a black scene it is still a pane and not a hole, and the light along the top edge.
+            drawRect(Color.White.copy(alpha = .035f))
             val reach = minOf(72.dp.toPx(), size.height * .6f)
             drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .10f), Color.Transparent), endY = reach), size = androidx.compose.ui.geometry.Size(size.width, reach))
             return@drawBehind
         }
-        // Clear glass is told by its edge. A thick pane bends the light at its rim: a soft band of light just
-        // inside the edge, and two bright glints where the light strikes it, at the top-left corner and,
-        // fainter, at the bottom-right one, with nothing along the sides between them.
+        // Light glass. The wash is what makes the pane lighter than its surroundings: smoky grey over black,
+        // and the colour of whatever is behind it elsewhere.
+        drawRect(Color.White.copy(alpha = .115f))
+        // It is a little domed: lighter towards the top, and a soft band of light just inside its edge, as a
+        // pane with some thickness has. Nothing sharp: the thin rim itself is drawn by `panel`.
+        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .07f), Color.Transparent), endY = size.height * .55f))
         val corner = minOf(radius.dp.toPx(), size.minDimension / 2)
-        fun ring(inset: Float, width: Float, brush: Brush) = drawRoundRect(
-            brush, Offset(inset, inset), androidx.compose.ui.geometry.Size(size.width - 2 * inset, size.height - 2 * inset),
+        fun ring(inset: Float, width: Float, alpha: Float) = drawRoundRect(
+            Color.White.copy(alpha = alpha), Offset(inset, inset), androidx.compose.ui.geometry.Size(size.width - 2 * inset, size.height - 2 * inset),
             androidx.compose.ui.geometry.CornerRadius(maxOf(0f, corner - inset)), style = androidx.compose.ui.graphics.drawscope.Stroke(width),
         )
-        val band = minOf(7.dp.toPx(), size.minDimension / 5)
-        ring(band / 2, band, androidx.compose.ui.graphics.SolidColor(Color.White.copy(alpha = .07f)))
-        ring(band / 4, band / 2, androidx.compose.ui.graphics.SolidColor(Color.White.copy(alpha = .08f)))
-        // (Gentler on a small pane: a row of buttons each outlined in white would shout.)
-        val small = size.minDimension < 72.dp.toPx()
-        val glint = Brush.linearGradient(
-            0f to Color.White.copy(alpha = if (small) .62f else .85f), .22f to Color.White.copy(alpha = .10f), .70f to Color.White.copy(alpha = .06f), 1f to Color.White.copy(alpha = if (small) .34f else .5f),
-            start = Offset.Zero, end = Offset(size.width, size.height),
-        )
-        ring(.75.dp.toPx(), 1.5.dp.toPx(), glint)
+        val band = minOf(6.dp.toPx(), size.minDimension / 6)
+        ring(band / 2, band, .035f)
+        ring(band / 4, band / 2, .04f)
     }
 }
 
