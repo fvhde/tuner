@@ -143,7 +143,8 @@ fun HomeScreen(app: AppState) {
             PillButton(tr(if (last != null) "Watch live" else "Browse channels"), h.z == "hero" && h.i == 0, if (last != null) Icons.Play else Icons.Tv, onTap = hero(0))
             PillButton(tr("Open guide"), h.z == "hero" && h.i == 1, Icons.Grid, onTap = hero(1))
             // A followed club's match: the one being played, else its next.
-            app.homeMatch()?.let { f -> PillButton("${f.home.name} – ${f.away.name} · ${app.matchWhen(f)}", h.z == "hero" && h.i == 2, Icons.Football, onTap = hero(2)) }
+            // (When the match is already shown large beside these buttons, its own button doesn't spell it out again: the long one ran over the crests.)
+            app.homeMatch()?.let { f -> PillButton(if (art?.match != null) tr("Match") else "${f.home.name} – ${f.away.name} · ${app.matchWhen(f)}", h.z == "hero" && h.i == 2, Icons.Football, onTap = hero(2)) }
         }
     }
 

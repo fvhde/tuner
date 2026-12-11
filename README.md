@@ -5,8 +5,8 @@ Live TV, films and tonight's match, in one calm app made for the remote. 📺
 Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from your own provider (Xtream Codes or M3U) and you get your channels, a guide, movies, series, and a football screen that knows which channel shows the match. It comes with no channels of its own.
 
 <p align="center">
-  <img src="docs/screenshots/home.jpg" width="49%" alt="Home: the channel watched last, and the film to carry on with">
-  <img src="docs/screenshots/football.jpg" width="49%" alt="Football: tonight's matches, and the channels showing the one in focus">
+  <img src="docs/screenshots/home.jpg" width="49%" alt="Home: the channel watched last, your team's next match, and what to carry on watching">
+  <img src="docs/screenshots/football.jpg" width="49%" alt="Football: the match to watch first, with its channel, then a row of matches for each day">
 </p>
 <p align="center">
   <img src="docs/screenshots/guide.jpg" width="49%" alt="The guide, folder by folder">
