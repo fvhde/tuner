@@ -705,6 +705,7 @@ class Vod(private val app: AppState) {
             }
             return true
         }
+        if (p.pick != null) return app.kPick(k)
         if (p.more >= 0) return app.kMore(k)
         when (k) {
             Key.Back -> return leave()
@@ -738,8 +739,8 @@ class Vod(private val app: AppState) {
                 "rw" -> player.seekBy(-30_000)
                 "ff" -> player.seekBy(30_000)
                 "pause" -> player.togglePause()
-                "sub" -> if (player.subtitleCount == 0) app.toast(tr("No subtitles in this video")) else player.cycleSubtitles()
-                "aud" -> if (player.audioCount < 2) app.toast(tr("No other audio track in this video")) else player.cycleAudio()
+                "sub" -> if (player.subtitleCount == 0) app.toast(tr("No subtitles in this video")) else { app.openPick("sub"); return true }
+                "aud" -> if (player.audioCount < 2) app.toast(tr("No other audio track in this video")) else { app.openPick("aud"); return true }
                 "save" -> p.vod?.let { saveVod(it) }
                 "more" -> { app.openMore(); return true }
             }

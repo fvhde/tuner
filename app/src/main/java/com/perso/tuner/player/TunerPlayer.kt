@@ -101,6 +101,9 @@ data class PlaybackInfo(
     val catchingUp: Boolean = false,
 )
 
+/** One of the sound tracks, or of the subtitles, as the player's list offers it; [chosen] is the one in use. */
+data class TrackChoice(val label: String, val chosen: Boolean)
+
 /** When subtitles are switched on without being asked. */
 enum class SubtitleMode { Auto, Always, Off }
 
@@ -137,6 +140,9 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         private set
     var subtitleCount by mutableIntStateOf(0)
         private set
+
+    /** Goes up each time the tracks or the choice among them change, so that a list of them on screen is drawn again. */
+    private var tracksSeen by mutableIntStateOf(0)
 
     /** What the subtitle track wants on screen right now: text or pictures, drawn by the subtitle view. */
     var cues by mutableStateOf(emptyList<Cue>())
@@ -749,6 +755,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         val text = groups(tracks, C.TRACK_TYPE_TEXT)
         subtitleCount = text.size
         subtitleLabel = text.firstOrNull { it.isSelected }?.let { label(it, sound = false) ?: tr("Subtitles %d", text.indexOf(it) + 1) }
+        tracksSeen++
     }
 
     /** "Français · 5.1", "English (forced)": the language (or the provider's own label) plus what tells two tracks apart. */
@@ -765,29 +772,56 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         return name + extra
     }
 
-    /** Switches to the next audio track, wrapping around. */
-    fun cycleAudio() {
+    /** The sound tracks to choose from, in the stream's order. */
+    fun soundChoices(): List<TrackChoice> {
+        tracksSeen // read: a list on screen follows the tracks
         val audio = groups(exo.currentTracks, C.TRACK_TYPE_AUDIO)
-        if (audio.size < 2) return
-        val next = audio[(audio.indexOfFirst { it.isSelected } + 1) % audio.size]
-        soundChosen = true
-        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-            .setOverrideForType(TrackSelectionOverride(next.mediaTrackGroup, 0)).build()
+        return apart(audio.mapIndexed { i, g -> label(g, sound = true) ?: tr("Audio %d", i + 1) }, audio).mapIndexed { i, l -> TrackChoice(l, audio[i].isSelected) }
     }
 
-    /** Off → first subtitle track → … → off. */
-    fun cycleSubtitles() {
+    /**
+     * A film often has two tracks that read the same ("Français" twice: one in Dolby, one in DTS; subtitles
+     * once as text and once as pictures). Those get what tells them apart added: the track's own title when
+     * it has one, else its format.
+     */
+    private fun apart(labels: List<String>, tracks: List<Tracks.Group>): List<String> = labels.mapIndexed { i, l ->
+        if (labels.count { it == l } < 2) return@mapIndexed l
+        val format = tracks[i].getTrackFormat(0)
+        val own = format.label?.takeIf { it.isNotBlank() && !it.equals(l, ignoreCase = true) }
+        val kind = if (MimeTypes.isAudio(format.sampleMimeType)) soundName(format).substringBeforeLast(' ') else when {
+            "pgs" in format.sampleMimeType.orEmpty() -> "PGS"
+            "subrip" in format.sampleMimeType.orEmpty() -> "SRT"
+            "ssa" in format.sampleMimeType.orEmpty() -> "ASS"
+            "dvbsubs" in format.sampleMimeType.orEmpty() -> "DVB"
+            "vobsub" in format.sampleMimeType.orEmpty() -> "VobSub"
+            else -> null
+        }
+        listOfNotNull(l, own ?: kind).joinToString(" · ")
+    }
+
+    /** No subtitles first, then every subtitle track. */
+    fun subtitleChoices(): List<TrackChoice> {
+        tracksSeen
         val text = groups(exo.currentTracks, C.TRACK_TYPE_TEXT)
-        if (text.isEmpty()) return
-        val current = text.indexOfFirst { it.isSelected }
+        return listOf(TrackChoice(tr("Subtitles off"), text.none { it.isSelected })) +
+            apart(text.mapIndexed { i, g -> label(g, sound = false) ?: tr("Subtitles %d", i + 1) }, text).mapIndexed { i, l -> TrackChoice(l, text[i].isSelected) }
+    }
+
+    /** Takes the sound track at [index] of [soundChoices]. */
+    fun pickSound(index: Int) {
+        val next = groups(exo.currentTracks, C.TRACK_TYPE_AUDIO).getOrNull(index) ?: return
+        soundChosen = true
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(next.mediaTrackGroup, 0)).build()
+    }
+
+    /** Takes the entry at [index] of [subtitleChoices]: 0 switches subtitles off. */
+    fun pickSubtitles(index: Int) {
         val params = exo.trackSelectionParameters.buildUpon()
-        if (current + 1 >= text.size) {
+        val next = groups(exo.currentTracks, C.TRACK_TYPE_TEXT).getOrNull(index - 1)
+        if (next == null) {
             params.clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             cues = emptyList()
-        } else {
-            params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                .setOverrideForType(TrackSelectionOverride(text[current + 1].mediaTrackGroup, 0))
-        }
+        } else params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(next.mediaTrackGroup, 0))
         exo.trackSelectionParameters = params.build()
     }
 

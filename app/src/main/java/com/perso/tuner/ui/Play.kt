@@ -137,7 +137,45 @@ fun PlayScreen(app: AppState) {
     ) {
         Box(Modifier.fillMaxSize()) { MorePanel(app) }
     }
+    AnimatedVisibility(
+        visible = p.pick != null,
+        enter = slideInVertically(tween(220)) { it / 5 } + fadeIn(tween(180)),
+        exit = slideOutVertically(tween(200)) { it / 5 } + fadeOut(tween(160)),
+    ) {
+        Box(Modifier.fillMaxSize()) { PickPanel(app) }
+    }
     if (app.playInfo) InfoPanel(app)
+}
+
+/** The sound tracks, or the subtitles, to choose from: the one in use is ticked, OK takes the one in focus. */
+@Composable
+private fun PickPanel(app: AppState) {
+    val choices = app.pickChoices()
+    if (choices.isEmpty()) return
+    val at = app.play.pickI.coerceIn(0, choices.size - 1)
+    val subtitles = app.play.pick == "sub"
+    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.BottomEnd) {
+        Column(Modifier.width(460.dp).tap { }.panel(26).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Ic(if (subtitles) Icons.Subtitles else Icons.Audio, 20, text(.8f))
+                Tx((if (subtitles) tr("Subtitles") else tr("Sound")).uppercase(), 14, 800, text(.8f), spacing = .06f)
+            }
+            key(app.play.pick) {
+                SlidingList(
+                    choices.size, at, minOf(choices.size, 7), 50, gap = 4, lead = 3, cursor = true,
+                    onTap = { i -> app.touch(at == i, press = true) { app.aimPick(i) } }, onDrag = { app.aimPick(it) },
+                ) { i, focused ->
+                    Tint(focused) {
+                        Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Tx(choices[i].label, 17, if (choices[i].chosen) 800 else 600, modifier = Modifier.weight(1f))
+                            if (choices[i].chosen) Ic(Icons.CheckCircle, 20)
+                        }
+                    }
+                }
+            }
+            Tx(tr("OK  Choose      Back  Close"), 14, color = text(.8f), modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp))
+        }
+    }
 }
 
 /** The last button of the playback bar: the things set or looked at once in a while, in a small panel that leaves the picture in view. */

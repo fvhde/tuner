@@ -69,6 +69,9 @@ data class PlayState(
     /** The strip of the other matches' scores is up, on its page [scoresPage]. */
     val scores: Boolean = false,
     val scoresPage: Int = 0,
+    /** The list of sound tracks ("aud") or of subtitles ("sub") is up, with the focus on its line [pickI]; null while neither is. */
+    val pick: String? = null,
+    val pickI: Int = 0,
 )
 
 /** One line of the player's "More" panel. [adjust]: ◀ ▶ change its value. */
@@ -707,6 +710,37 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         MoreRow(Icons.Football, tr("Other scores"), "", tr("OK  The other matches of the day, over the picture"), "scores").takeIf { play.vod == null && football.hasKey },
     )
 
+    /** What the list on screen offers: the sound tracks, or the subtitles with "off" first. */
+    fun pickChoices(): List<com.perso.tuner.player.TrackChoice> = if (play.pick == "sub") player.subtitleChoices() else player.soundChoices()
+
+    /**
+     * The sound and subtitle buttons open a list to choose from, with the focus on what is in use. (They used
+     * to step to the next track at each press: with five tracks, finding one meant hearing or reading them all.)
+     */
+    internal fun openPick(what: String) {
+        osdJob?.cancel()
+        play = play.copy(pick = what, osd = false, sw = false, more = -1, scores = false)
+        play = play.copy(pickI = pickChoices().indexOfFirst { it.chosen }.coerceAtLeast(0))
+    }
+
+    internal fun aimPick(i: Int) { play = play.copy(pickI = i.coerceIn(0, maxOf(0, pickChoices().size - 1))) }
+
+    internal fun kPick(k: Key): Boolean {
+        val choices = pickChoices()
+        val i = play.pickI.coerceIn(0, maxOf(0, choices.size - 1))
+        when (k) {
+            Key.Up, Key.Down -> play = play.copy(pickI = (i + if (k == Key.Up) -1 else 1).coerceIn(0, maxOf(0, choices.size - 1)))
+            Key.Ok -> {
+                if (play.pick == "sub") player.pickSubtitles(i) else player.pickSound(i)
+                play = play.copy(pick = null)
+                showOsd()
+            }
+            Key.Back, Key.Menu -> { play = play.copy(pick = null); showOsd() }
+            else -> Unit
+        }
+        return true
+    }
+
     internal fun openMore() {
         osdJob?.cancel()
         play = play.copy(more = 0, osd = false, sw = false, scores = false)
@@ -869,7 +903,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             repo.prefs.recentChannels = recents.map { "${it.first}\t${it.second.orEmpty()}" }
         }
         if (prev != c.key || watchSince == 0L) watchSince = t
-        play = play.copy(ch = c.key, folder = f, osd = true, sw = false, ei = 0, alt = false, vod = null, more = -1, scores = false)
+        play = play.copy(ch = c.key, folder = f, osd = true, sw = false, ei = 0, alt = false, vod = null, more = -1, scores = false, pick = null)
         if (!zapping) play = play.copy(btn = homeButton())
         lastCh = c.key
         repo.prefs.lastChannel = c.key
@@ -900,7 +934,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     /** A movie or an episode takes over the player screen. */
     internal fun startVod(v: VodPlay) {
         streamJob?.cancel()
-        play = play.copy(vod = v, btn = 1, osd = true, sw = false, ei = 0, bar = false, more = -1, scores = false)
+        play = play.copy(vod = v, btn = 1, osd = true, sw = false, ei = 0, bar = false, more = -1, scores = false, pick = null)
         go(Screen.Play)
         armOsd()
     }
@@ -951,8 +985,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             "prev" -> zap(-1)
             "next" -> zap(1)
             "pause" -> player.togglePause()
-            "sub" -> if (player.subtitleCount == 0) toast(tr("No subtitles on this channel")) else player.cycleSubtitles()
-            "aud" -> if (player.audioCount < 2) toast(tr("No other audio track on this channel")) else player.cycleAudio()
+            "sub" -> if (player.subtitleCount == 0) toast(tr("No subtitles on this channel")) else openPick("sub")
+            "aud" -> if (player.audioCount < 2) toast(tr("No other audio track on this channel")) else openPick("aud")
             "sw" -> openSwitcher(recent = false)
             "recent" -> openSwitcher(recent = true)
             "save" -> if (c != null) openSave(c)
@@ -1010,6 +1044,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             }
             return true
         }
+        if (p.pick != null) return kPick(k)
         if (p.more >= 0) return kMore(k)
         if (p.scores && kScores(k)) return true
         when (k) {
@@ -1558,7 +1593,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         if (!booted || failed) return
         lastKeyAt = System.currentTimeMillis()
         when {
-            play.sw || play.more >= 0 -> key(Key.Back)
+            play.sw || play.more >= 0 || play.pick != null -> key(Key.Back)
             play.scores -> closeScores()
             play.osd -> hideOsd()
             else -> showOsd()
