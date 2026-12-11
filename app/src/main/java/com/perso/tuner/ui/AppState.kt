@@ -2022,7 +2022,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                     prompt = Prompt(tr("Football"), tr("API-Football key"), repo.prefs.footballKey, tr("Paste or type the key from your API-Football dashboard")) { setFootballKey(it) }
                 },
                 SetRow(
-                    tr("football-data.org key"), tr("A second free key with no daily limit: league tables, top scorers, and scores and results for five leagues and the Champions League"),
+                    tr("football-data.org key"), tr("A second free key with no daily limit: tables, top scorers, and scores for five leagues and the Champions League"),
                     "value", if (football.hasTablesKey) trc("key", "Set") else trc("key", "Not set"),
                 ) {
                     prompt = Prompt(tr("Football"), tr("football-data.org key"), repo.prefs.footballDataKey, tr("Paste or type the token from football-data.org's e-mail")) { setFootballDataKey(it) }
@@ -2081,7 +2081,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                     backdropHue = (backdropHue + 1) % BACKDROP_HUES.size; repo.prefs.backdropHue = backdropHue
                 }.takeIf { BACKDROPS[backdrop] != "Black" },
                 SetRow(
-                    tr("Panel style"), tr("Glass takes the light and colour of what is behind it; dark glass is easier to read over a bright picture; solid is the lightest for the TV."),
+                    tr("Panel style"), tr("Glass takes the colour of what is behind it; dark glass reads better over a bright picture; solid is the lightest."),
                     "value", tr(if (!glass) "Solid" else if (glassClear) "Glass" else "Dark glass"),
                 ) {
                     // Glass, then dark glass, then solid.

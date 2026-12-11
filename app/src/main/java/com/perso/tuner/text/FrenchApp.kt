@@ -88,8 +88,8 @@ internal val FR_APP: Map<String, String> = mapOf(
     "key|Set" to "Définie", "key|Not set" to "Non définie",
     "Paste or type the key from your API-Football dashboard" to "Collez ou saisissez la clé de votre tableau de bord API-Football",
     "football-data.org key" to "Clé football-data.org",
-    "A second free key with no daily limit: league tables, top scorers, and scores and results for five leagues and the Champions League" to
-        "Une seconde clé gratuite, sans limite par jour : classements, buteurs, scores et résultats de cinq championnats et de la Ligue des champions",
+    "A second free key with no daily limit: tables, top scorers, and scores for five leagues and the Champions League" to
+        "Une seconde clé gratuite, sans limite : classements, buteurs et scores de cinq championnats et de la Ligue des champions",
     "Paste or type the token from football-data.org's e-mail" to "Collez ou saisissez le jeton reçu par e-mail de football-data.org",
     "Data delay" to "Retard des données",
     "Holds match data back so a goal isn't announced before your stream shows it" to "Retarde les données du match pour qu'un but ne soit pas annoncé avant que votre flux le montre",
@@ -123,10 +123,10 @@ internal val FR_APP: Map<String, String> = mapOf(
     "Shown wherever no picture plays." to "Affiché partout où aucune image n'est lue.",
     "Background colour" to "Couleur d'arrière-plan",
     "Automatic takes the colours of what is in focus (a match's two clubs, a poster), or pick one for every screen" to
-        "Automatique prend les couleurs de la sélection (les clubs d'un match, une affiche) ; ou choisissez-en une pour tout",
+        "Automatique prend les couleurs de la sélection (clubs d'un match, affiche) ; ou choisissez-en une.",
     "Panel style" to "Style des panneaux",
-    "Glass takes the light and colour of what is behind it; dark glass is easier to read over a bright picture; solid is the lightest for the TV." to
-        "Le verre prend la lumière et la couleur de ce qui est derrière ; le verre sombre se lit mieux sur une image claire ; opaque est le plus léger.",
+    "Glass takes the colour of what is behind it; dark glass reads better over a bright picture; solid is the lightest." to
+        "Le verre prend la couleur du fond ; le verre sombre est plus lisible sur image claire ; opaque est le plus léger.",
     "Dark glass" to "Verre sombre",
     "Glass" to "Verre", "Solid" to "Opaque",
     "Glass blur" to "Flou du verre", "How much the picture behind a panel is blurred" to "L'intensité du flou de l'image derrière un panneau",

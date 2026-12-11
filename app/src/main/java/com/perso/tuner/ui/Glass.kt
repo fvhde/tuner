@@ -149,10 +149,10 @@ class Glass {
         // not enough for an on-screen ticker behind a panel to fight with the panel's own text.
         private const val VEIL = .34f
         private const val SOLIDITY = .78f
-        // The light pane: the same share of the live picture through it, under a lighter veil; over the menus' own art, hardly a tint.
+        // The light pane: less of the live picture through it (a film's white-on-black credits stayed readable behind a panel's own text), under a lighter veil; over the menus' own art, hardly a tint.
         private const val PLAIN_CLEAR = .46f
         private const val VEIL_CLEAR = .22f
-        private const val SOLIDITY_CLEAR = .86f
+        private const val SOLIDITY_CLEAR = .93f
         private const val ART_CLEAR = .08f
         const val W = 160
         const val H = 90
