@@ -754,12 +754,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     /** "Français · 5.1", "English (forced)": the language (or the provider's own label) plus what tells two tracks apart. */
     private fun label(group: Tracks.Group, sound: Boolean): String? {
         val format = group.getTrackFormat(0)
-        // "qaa" and "qad" are not languages: broadcasters use them for the original version and for the audio description.
-        val lang = when (format.language?.lowercase()) {
-            ORIGINAL -> tr("Original version")
-            DESCRIPTION -> tr("Audio description")
-            else -> format.language?.takeIf { it != "und" }?.let { Locale(it).getDisplayLanguage(Locale(it)) }?.takeIf { it.isNotBlank() }
-        }
+        val lang = languageLabel(format.language)
         val name = (lang ?: format.label?.takeIf { it.isNotBlank() })?.replaceFirstChar { it.uppercase() } ?: return null
         val extra = when {
             sound && format.channelCount >= 8 -> " · 7.1"
@@ -907,7 +902,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
             pictureDecoder = pictureDecoder.takeIf { video != null },
             softwarePicture = pictureDecoder?.let(::isSoftware) == true,
             sound = audio?.let(::soundName),
-            soundLanguage = audio?.language?.takeIf { it != "und" }?.let { Locale(it).getDisplayLanguage(Locale(it)) }?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() },
+            soundLanguage = languageLabel(audio?.language)?.replaceFirstChar { it.uppercase() },
             soundDecoder = soundDecoder.takeIf { audio != null }, passedThrough = audio != null && soundDecoder == null && status == PlayStatus.Playing,
             container = when {
                 forceHls || url.endsWith(".m3u8") -> "HLS"
@@ -948,6 +943,18 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
                 else -> mime.substringAfter('/').ifEmpty { "unknown" }
             }
             return if (format.width > 0 && format.height > 0) "$codec ${format.width}×${format.height}" else codec
+        }
+
+        /**
+         * A track's language as a viewer reads it: its own name for itself ("Français", "English"). Two codes
+         * are not languages: broadcasters tag the original version "qaa" and the audio description (a voice
+         * describing the picture for blind viewers) "qad". Null when the track doesn't say.
+         */
+        fun languageLabel(code: String?): String? = when (code?.lowercase()) {
+            null, "", "und" -> null
+            ORIGINAL -> tr("Original version")
+            DESCRIPTION -> tr("Audio description")
+            else -> Locale(code).getDisplayLanguage(Locale(code)).takeIf { it.isNotBlank() }
         }
 
         /** "Dolby Digital+ 5.1", "AAC stereo": a sound format as a viewer could repeat it. */
