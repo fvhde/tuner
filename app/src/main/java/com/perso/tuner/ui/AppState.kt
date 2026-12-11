@@ -107,7 +107,7 @@ const val SEARCH_ROWS = 9
  * [side]: the line of the focused match's own menu (its channels, its details, its reminder) when [z] is "side";
  * -1 is the heading above them, where [team] (0 or 1) is the club that OK follows or stops following.
  */
-data class FootballState(val z: String = "list", val nav: Int = 0, val i: Int = 0, val tab: Int = 0, val comp: Int = 0, val row: Int = 0, val side: Int = 0, val team: Int = 0, val club: Int = 0, val cr: Int = 0, val cc: Int = 0)
+data class FootballState(val z: String = "list", val nav: Int = 0, val i: Int = 0, val tab: Int = 0, val comp: Int = 0, val row: Int = 0, val side: Int = 0, val team: Int = 0, val club: Int = 0, val cr: Int = 0, val cc: Int = 0, val live: Boolean = false)
 
 /** The picture Home shows while nothing plays: a match of the followed clubs, or a poster. */
 data class HomeArt(val match: Fixture? = null, val poster: String? = null)
@@ -1058,7 +1058,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                 Screen.Football -> {
                     top(Screen.Football)
                     football.refresh()
-                    foot = foot.copy(z = if (foot.tab == 0) "list" else "comp", nav = nav, i = hubLines().indexOfFirst { it is HubLine.Match }.coerceAtLeast(0))
+                    // (Back on every match: "Live" left on from an earlier visit would open the screen empty.)
+                    foot = foot.copy(z = if (foot.tab == 0) "list" else "comp", nav = nav, live = false, i = hubLines().indexOfFirst { it is HubLine.Match }.coerceAtLeast(0))
                     loadHubTab()
                     // As cards, the screen opens on the match put forward, not on the first of the day's list.
                     if (footballCards && foot.tab == 0) aimCard(hubCardRows(), 0, 0)
@@ -1299,18 +1300,28 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
      * matches worth looking at now: those being played, the followed clubs' first, then the next to kick off.
      */
     fun hubCardRows(): List<Pair<String, List<Fixture>>> {
+        // With "Live" chosen above the cards, only the matches being played are left, in the same layout.
+        val wanted = { f: Fixture -> !foot.live || football.inPlay(f, now) }
+        fun rank(f: Fixture) = (if (football.inPlay(f, now)) 0 else 2) + if (football.ours(f)) 0 else 1
+        // (By the clock, not by the status last read: a match of last night whose final whistle was never read is not "on".)
+        val featured = football.fixtures.filter { wanted(it) && !it.settled && now < it.kickoff + 200 * MINUTE && it.kickoff < now + 30 * 60 * MINUTE }
+            // Among those: one the viewer can watch before one they can't, the soonest first, and at the same hour the French league's (the TV listing is the French one).
+            .sortedWith(compareBy<Fixture>({ rank(it) }, { if (football.channels[it.id].isNullOrEmpty()) 1 else 0 }, { it.kickoff }, { if (it.leagueId == 61) 0 else 1 })).take(5)
+        // A match put forward is not shown a second time in its day's row.
+        val shown = featured.mapTo(HashSet()) { it.id }
         val days = ArrayList<Pair<String, ArrayList<Fixture>>>()
         for (line in hubLines()) when (line) {
             is HubLine.Head -> days += line.title to ArrayList()
-            is HubLine.Match -> days.lastOrNull()?.second?.add(line.fixture)
+            is HubLine.Match -> if (wanted(line.fixture) && line.fixture.id !in shown) days.lastOrNull()?.second?.add(line.fixture)
         }
-        fun rank(f: Fixture) = (if (football.inPlay(f, now)) 0 else 2) + if (football.ours(f)) 0 else 1
-        // (By the clock, not by the status last read: a match of last night whose final whistle was never read is not "on".)
-        val featured = football.fixtures.filter { !it.settled && now < it.kickoff + 200 * MINUTE && it.kickoff < now + 30 * 60 * MINUTE }
-            // Among those: one the viewer can watch before one they can't, the soonest first, and at the same hour the French league's (the TV listing is the French one).
-            .sortedWith(compareBy<Fixture>({ rank(it) }, { if (football.channels[it.id].isNullOrEmpty()) 1 else 0 }, { it.kickoff }, { if (it.leagueId == 61) 0 else 1 })).take(5)
         return (if (featured.isEmpty()) emptyList() else listOf("" to featured)) + days.filter { it.second.isNotEmpty() }
     }
+
+    /** How many matches are being played now: the figure on the "Live" filter. */
+    fun liveCount(): Int = football.fixtures.count { football.inPlay(it, now) }
+
+    /** A tap on "All" or "Live" above the cards. */
+    fun tapHubFilter(live: Boolean) = touch(false) { foot = foot.copy(z = "filter", live = live, cr = 0, cc = 0) }
 
     /**
      * Where the focus is among the cards: a place, not a match. The featured row is put in order again
@@ -1351,7 +1362,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     private fun kCards(k: Key): Boolean {
         val st = foot
         val rows = hubCardRows()
-        if (rows.isEmpty()) { if (k == Key.Up) foot = st.copy(z = "tabs"); return true }
+        if (rows.isEmpty()) { if (k == Key.Up) foot = st.copy(z = "filter"); return true }
         val (r, c) = cardFocus(rows)
         val n = rows[r].second.size
         val match = rows[r].second.getOrNull(c)
@@ -1371,7 +1382,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             Key.Up -> when {
                 square && c == 3 -> go(0, 1)
                 square && c == 4 -> go(0, 2)
-                r == 0 -> foot = st.copy(z = "tabs")
+                r == 0 -> foot = st.copy(z = "filter")
                 else -> go(r - 1, if (rows[r - 1].first.isEmpty()) 0 else minOf(c, rows[r - 1].second.size - 1))
             }
             else -> Unit
@@ -1459,11 +1470,22 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             return true
         }
         if (k == Key.Back) { top(Screen.Home); home = home.copy(z = "nav", nav = 0); return true }
+        if (st.z == "filter") {
+            // "All" and "Live", between the tabs and the cards: ◀ ▶ choose, ▼ goes on to the matches.
+            when (k) {
+                Key.Left -> foot = st.copy(live = false, cr = 0, cc = 0)
+                Key.Right -> foot = st.copy(live = true, cr = 0, cc = 0)
+                Key.Up -> foot = st.copy(z = "tabs")
+                Key.Down, Key.Ok -> hubCardRows().let { if (it.isNotEmpty()) aimCard(it, 0, 0) }
+                else -> Unit
+            }
+            return true
+        }
         if (st.z == "tabs") {
             when (k) {
                 Key.Left, Key.Right -> { foot = st.copy(tab = (st.tab + if (k == Key.Left) -1 else 1).coerceIn(0, HUB_TABS.size - 1), row = 0); loadHubTab() }
                 Key.Up -> foot = st.copy(z = "nav", nav = navIndex(Screen.Football))
-                Key.Down, Key.Ok -> if (st.tab == 3 && football.favourites.isEmpty()) Unit else if (st.tab != 0) foot = st.copy(z = "comp") else if (lines.any { it is HubLine.Match }) foot = st.copy(z = "list")
+                Key.Down, Key.Ok -> if (st.tab == 3 && football.favourites.isEmpty()) Unit else if (st.tab != 0) foot = st.copy(z = "comp") else if (footballCards) foot = st.copy(z = "filter") else if (lines.any { it is HubLine.Match }) foot = st.copy(z = "list")
                 else -> Unit
             }
             return true

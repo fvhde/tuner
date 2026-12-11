@@ -275,13 +275,32 @@ private const val ROW_GAP = 18
 private fun androidx.compose.foundation.layout.ColumnScope.MatchCards(app: AppState, st: FootballState) {
     val fb = app.football
     val rows = app.hubCardRows()
+    // "All" or "Live", and beside them the followed clubs' next match.
+    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).height(46.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val playing = app.liveCount()
+        for (live in listOf(false, true)) {
+            val chosen = st.live == live
+            val on = st.z == "filter" && chosen
+            Row(
+                Modifier.tap { app.tapHubFilter(live) }.glow(on, 999).accentPill(chosen, 999).round(999, fill(on, if (chosen) white(.10f) else white(.06f))).padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (live) Box(Modifier.size(8.dp).drawBehind { drawCircle(if (playing > 0) T.Live else Color.White.copy(alpha = .4f)) })
+                Tx(if (live) tr("Live") else tr("All"), 16, 700, onFill(on, if (chosen) T.Text else text(.85f)))
+                if (live && playing > 0) Tx(playing.toString(), 15, 800, text(.9f))
+            }
+        }
+        app.homeMatch()?.let { NextMatchLine(app, it, Modifier.weight(1f).padding(start = 6.dp)) }
+    }
     if (rows.isEmpty()) {
-        if (!fb.loading) Tx(tr(if (fb.error != null) "Fixtures couldn't be loaded." else "No match today or tomorrow in the competitions you follow."), 17, color = text(.85f), modifier = Modifier.padding(12.dp))
+        if (!fb.loading) Tx(
+            tr(if (st.live) "No match is being played right now." else if (fb.error != null) "Fixtures couldn't be loaded." else "No match today or tomorrow in the competitions you follow."),
+            17, color = text(.85f), modifier = Modifier.padding(12.dp),
+        )
         return
     }
     val (fr, fc) = app.cardFocus(rows)
     val active = st.z == "list" || st.z == "side"
-    app.homeMatch()?.let { NextMatchLine(app, it) }
     val featured = rows[0].first.isEmpty()
     // How far the rows above the one in focus have slid out of the way.
     val top = if (fr == 0) 0 else (if (featured) FEATURED_H + ROW_GAP else 0) + (fr - if (featured) 1 else 0) * (SHELF_H + ROW_GAP)
@@ -299,12 +318,12 @@ private fun androidx.compose.foundation.layout.ColumnScope.MatchCards(app: AppSt
 
 /** The followed clubs' next match on one line: who, when, on which channel once that is known, and how long until kick-off. */
 @Composable
-private fun NextMatchLine(app: AppState, f: Fixture) {
+private fun NextMatchLine(app: AppState, f: Fixture, modifier: Modifier) {
     val (home, away) = clubColours(f)
     val channel = app.football.channels[f.id]?.firstOrNull()?.name
     val left = f.kickoff - app.now
     Row(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp).height(46.dp).clip(RoundedCornerShape(14.dp))
+        modifier.fillMaxHeight().clip(RoundedCornerShape(14.dp))
             .drawBehind { drawRect(Brush.horizontalGradient(listOf(home.copy(alpha = .30f), away.copy(alpha = .16f), Color.Transparent))) }.padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -27,6 +27,7 @@ internal val FR_FOOTBALL: Map<String, String> = mapOf(
     "PLAYER" to "JOUEUR", "CLUB" to "CLUB", "ASSISTS" to "PASSES D.", "PENS" to "PEN.", "PLAYED" to "JOUÉS",
     "Loading the table…" to "Chargement du classement…", "Loading the scorers…" to "Chargement des buteurs…",
     // The matches as cards.
+    "All" to "Tout", "No match is being played right now." to "Aucun match en cours pour l'instant.",
     "OK  Watch      Hold OK  Channels, reminder, teams" to "OK  Regarder      OK maintenu  Chaînes, rappel, équipes",
     "on %s" to "sur %s", "channel to be confirmed" to "chaîne à confirmer", "%d d %d h" to "%d j %d h",
     // A followed team's page.
