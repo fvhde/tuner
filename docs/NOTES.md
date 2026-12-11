@@ -224,7 +224,11 @@ then every few seconds, for as long as it takes.
   The library's version starts with the Media3 version it is built for; the two change together.
 - **Sound and subtitles:** the sound track in your language is chosen (Settings › Playback › Sound
   language). Subtitles come on by themselves only when the sound is in another language, plus the
-  "forced" track that translates the odd foreign line; "Always" and "Off" are in Settings.
+  "forced" track that translates the odd foreign line; "Always" and "Off" are in Settings. The sound
+  and subtitle buttons open a list of the tracks with the one in use ticked (`PickPanel` in
+  `ui/Play.kt`); two tracks that read the same ("Français" in Dolby and in DTS) get their own title or
+  their format added. "qad" is named "Audio description" and left for another track unless chosen;
+  "qaa" is named "Original version".
 
 - **The screen's rhythm:** French TV is 25 or 50 pictures a second and a TV's menus run at 60, which
   makes every camera pan judder. While something plays, `MainActivity` asks for the display mode whose
