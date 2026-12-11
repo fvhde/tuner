@@ -272,7 +272,7 @@ private const val ROW_GAP = 18
  * rows slide up as the focus goes down, and each row slides sideways under its own focus.
  */
 @Composable
-private fun MatchCards(app: AppState, st: FootballState) {
+private fun androidx.compose.foundation.layout.ColumnScope.MatchCards(app: AppState, st: FootballState) {
     val fb = app.football
     val rows = app.hubCardRows()
     if (rows.isEmpty()) {
@@ -286,17 +286,15 @@ private fun MatchCards(app: AppState, st: FootballState) {
     // How far the rows above the one in focus have slid out of the way.
     val top = if (fr == 0) 0 else (if (featured) FEATURED_H + ROW_GAP else 0) + (fr - if (featured) 1 else 0) * (SHELF_H + ROW_GAP)
     val slid by animateFloatAsState(top.toFloat(), Glide, label = "cards")
-    Box(Modifier.fillMaxSize().clipToBounds()) {
+    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
         Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).graphicsLayer { translationY = -slid.dp.toPx() }, verticalArrangement = Arrangement.spacedBy(ROW_GAP.dp)) {
             rows.forEachIndexed { r, (title, list) ->
                 val at = if (active && r == fr) fc else -1
                 if (title.isEmpty()) FeaturedRow(app, list, at) else Shelf(app, r, title, list, at, if (r == fr) fc else 0)
             }
         }
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
-            Box(Modifier.round(999, Color(0xE612151B)).padding(horizontal = 16.dp, vertical = 7.dp)) { Tx(tr("OK  Watch      Hold OK  Channels, reminder, teams"), 14, color = text(.85f)) }
-        }
     }
+    Tx(tr("OK  Watch      Hold OK  Channels, reminder, teams"), 14, color = text(.8f), modifier = Modifier.fillMaxWidth().padding(top = 8.dp), align = TextAlign.End)
 }
 
 /** The followed clubs' next match on one line: who, when, on which channel once that is known, and how long until kick-off. */
@@ -313,7 +311,7 @@ private fun NextMatchLine(app: AppState, f: Fixture) {
         Crest(f.home, 26); Crest(f.away, 26)
         Tx("${f.home.name} – ${f.away.name}", 18, 800)
         Tx(listOfNotNull(tr(f.league), app.matchWhen(f), channel?.let { tr("on %s", it) } ?: tr("channel to be confirmed")).joinToString("  ·  "), 15, color = text(.85f), modifier = Modifier.weight(1f))
-        if (app.football.inPlay(f, app.now) || f.live) LiveBadge() else if (left > 0) Tx(countdown(left), 18, 800)
+        if (app.football.inPlay(f, app.now)) LiveBadge() else if (left > 0) Tx(countdown(left), 18, 800)
     }
 }
 
@@ -344,7 +342,7 @@ private fun FeaturedRow(app: AppState, list: List<Fixture>, focus: Int) {
 private fun HeroCard(app: AppState, f: Fixture, focused: Boolean, modifier: Modifier) {
     val fb = app.football
     val (home, away) = clubColours(f)
-    val live = f.live || fb.inPlay(f, app.now)
+    val live = fb.inPlay(f, app.now)
     val channel = fb.channels[f.id]?.firstOrNull()
     Box(
         modifier.scale(1f + .012f * focusFraction(focused)).glow(focused, 22).clip(RoundedCornerShape(22.dp))
@@ -353,10 +351,10 @@ private fun HeroCard(app: AppState, f: Fixture, focused: Boolean, modifier: Modi
                 drawRect(Brush.horizontalGradient(listOf(home.copy(alpha = .55f), Color.Transparent), endX = size.width * .62f))
                 drawRect(Brush.horizontalGradient(listOf(Color.Transparent, away.copy(alpha = .42f)), startX = size.width * .45f))
                 drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f)), startY = size.height * .45f))
-            }.focusFill(focused),
+            },
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (live) LiveBadge(fb.clock(f).ifEmpty { tr("LIVE") }) else Tx(app.matchWhen(f).uppercase(), 15, 800, text(.9f), spacing = .05f)
+            if (live) LiveBadge(fb.clock(f).ifEmpty { tr("LIVE") }) else Tx(app.matchDay(f).uppercase(), 15, 800, text(.9f), spacing = .05f)
             Tx(leagueAndRound(f).uppercase(), 14, 800, text(.8f), Modifier.weight(1f), align = TextAlign.End, spacing = .05f)
         }
         Row(Modifier.align(Alignment.Center).padding(bottom = 30.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -379,10 +377,10 @@ private fun HeroCard(app: AppState, f: Fixture, focused: Boolean, modifier: Modi
 
 /** One match as a card: a strip in the two clubs' colours, the competition, the two sides one under the other with the score, and when or where. */
 @Composable
-private fun MatchCard(app: AppState, f: Fixture, focused: Boolean, modifier: Modifier) {
+private fun MatchCard(app: AppState, f: Fixture, focused: Boolean, modifier: Modifier, dayKnown: Boolean = false) {
     val fb = app.football
     val (home, away) = clubColours(f)
-    val live = f.live || fb.inPlay(f, app.now)
+    val live = fb.inPlay(f, app.now)
     val clock = fb.clock(f)
     val channel = fb.channels[f.id]?.firstOrNull()
     Column(
@@ -397,7 +395,7 @@ private fun MatchCard(app: AppState, f: Fixture, focused: Boolean, modifier: Mod
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Tx(tr(f.league), 14, color = text(.75f), modifier = Modifier.weight(1f))
-            if (live) LiveBadge(clock.ifEmpty { tr("LIVE") }) else Tx(if (f.settled) clock else app.matchWhen(f), 14, 800, text(.9f))
+            if (live) LiveBadge(clock.ifEmpty { tr("LIVE") }) else Tx(if (f.settled) clock else if (dayKnown) formatTime(f.kickoff) else app.matchWhen(f), 14, 800, text(.9f))
         }
         for ((team, goals) in listOf(f.home to f.homeGoals, f.away to f.awayGoals)) {
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -427,6 +425,7 @@ private fun Shelf(app: AppState, row: Int, title: String, list: List<Fixture>, f
                 MatchCard(
                     app, list[i], focus == i,
                     Modifier.graphicsLayer { translationX = (i - slid) * (CARD_W + 14).dp.toPx() }.size(CARD_W.dp, CARD_H.dp).tap { app.tapCard(row, i) },
+                    dayKnown = true,
                 )
             }
         }

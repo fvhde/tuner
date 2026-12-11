@@ -920,7 +920,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
 
     /** True when a followed club plays in [s], under any of the names the scores service gives its two sides. */
     private fun oursLine(s: ScoreLine): Boolean = favourites.any { fav ->
-        namedLike(fav, s.homeName) || namedLike(fav, s.home.removeSuffix(s.homeName).trim()) || namedLike(fav, s.awayName) || namedLike(fav, s.away.removeSuffix(s.awayName).trim())
+        (fav.fd > 0 && (s.homeId == fav.fd || s.awayId == fav.fd)) || namedLike(fav, s.homeName) || namedLike(fav, s.home.removeSuffix(s.homeName).trim()) || namedLike(fav, s.awayName) || namedLike(fav, s.away.removeSuffix(s.awayName).trim())
     }
 
     // ---------------------------------------------------------------- a followed club's own page

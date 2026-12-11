@@ -1302,8 +1302,11 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             is HubLine.Head -> days += line.title to ArrayList()
             is HubLine.Match -> days.lastOrNull()?.second?.add(line.fixture)
         }
-        fun rank(f: Fixture) = (if (football.inPlay(f, now) || f.live) 0 else 2) + if (football.ours(f)) 0 else 1
-        val featured = football.fixtures.filter { !it.settled && it.kickoff < now + 30 * 60 * MINUTE }.sortedWith(compareBy<Fixture>({ rank(it) }, { it.kickoff })).take(5)
+        fun rank(f: Fixture) = (if (football.inPlay(f, now)) 0 else 2) + if (football.ours(f)) 0 else 1
+        // (By the clock, not by the status last read: a match of last night whose final whistle was never read is not "on".)
+        val featured = football.fixtures.filter { !it.settled && now < it.kickoff + 200 * MINUTE && it.kickoff < now + 30 * 60 * MINUTE }
+            // Among those: one the viewer can watch before one they can't, the soonest first, and at the same hour the French league's (the TV listing is the French one).
+            .sortedWith(compareBy<Fixture>({ rank(it) }, { if (football.channels[it.id].isNullOrEmpty()) 1 else 0 }, { it.kickoff }, { if (it.leagueId == 61) 0 else 1 })).take(5)
         return (if (featured.isEmpty()) emptyList() else listOf("" to featured)) + days.filter { it.second.isNotEmpty() }
     }
 
