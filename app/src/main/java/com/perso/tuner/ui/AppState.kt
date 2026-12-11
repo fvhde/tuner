@@ -1060,6 +1060,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                     football.refresh()
                     foot = foot.copy(z = if (foot.tab == 0) "list" else "comp", nav = nav, i = hubLines().indexOfFirst { it is HubLine.Match }.coerceAtLeast(0))
                     loadHubTab()
+                    // As cards, the screen opens on the match put forward, not on the first of the day's list.
+                    if (footballCards && foot.tab == 0) aimCard(hubCardRows(), 0, 0)
                 }
                 else -> { top(target); settings = settings.copy(z = "cat", nav = nav) }
             }
