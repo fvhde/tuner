@@ -32,6 +32,7 @@ Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from 
 
 **Football**
 - Yesterday's, today's and tomorrow's matches of the five big leagues, the Champions League and the Europa League, each with the channel showing it.
+- Shown as cards (a featured match, then a row a day, with a filter for the matches being played) or as a list: your choice in Settings › Football.
 - Follow your clubs, from a match or from a league table: their matches come first, the next one waits on Home, and a card reminds you five minutes before kick-off.
 - While you watch, the score, the minute and the stats sit in the playback bar. One more click opens the timeline, the line-ups and the players' ratings.
 - The other matches' scores over the picture, one press away.
