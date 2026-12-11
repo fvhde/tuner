@@ -325,6 +325,16 @@ by both services ties it to API-Football's number (`Football.learn`). Home's "ne
 the days in hand first, then at the scores service's next ten days (`Football.lookAhead`: one
 request every six hours at most, kept on disk, only while a club is followed).
 
+The Matches tab comes in two layouts (Settings › Football › Matches shown as). **Cards**, an
+experiment the owner asked for after a sports hub he liked: a line for the followed clubs' next
+match with the time left; a featured match shown large with four more beside it (those being played,
+the followed clubs' first, one the viewer has a channel for before one they don't, then the soonest);
+and a row of cards for each day (`AppState.hubCardRows`, `MatchCards` in `ui/FootballUi.kt`). OK
+watches, holding OK opens the match's menu over the cards. The focus there is a place, not a match:
+the featured row is put in order again each time a channel is found, and a focus that followed its
+match was carried off to another row. **List** is the earlier layout, one line per match with its
+menu always beside it.
+
 "My teams" in the Football screen gives each followed club a page: its place in its league's
 table, what it plays next, how its last matches went. One request to the scores service
 (`/teams/{id}/matches`, six weeks either side, kept half an hour), by that service's own number for
