@@ -1,5 +1,21 @@
 package com.perso.tuner.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -126,6 +142,10 @@ fun FootballScreen(app: AppState) {
                 TablesTab(app, st)
                 return@Column
             }
+            if (app.footballCards) {
+                MatchCards(app, st)
+                return@Column
+            }
             SlidingList(
                 lines.size, st.i, HUB_ROWS, 60, gap = 4, cursor = st.z == "list",
                 onTap = { i -> if (lines.getOrNull(i) is HubLine.Match) app.touch(st.z == "list" && st.i == i) { app.aimHubLine(i) } },
@@ -149,74 +169,266 @@ fun FootballScreen(app: AppState) {
                 Tx(tr(if (fb.error != null) "Fixtures couldn't be loaded." else "No match today or tomorrow in the competitions you follow."), 17, color = text(.85f), modifier = Modifier.padding(12.dp))
             }
         }
-        if (st.tab == 0) Column(Modifier.width(400.dp).fillMaxHeight().panel().padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // A menu once ▶ has stepped into it: the match's channels, its details, its reminder; above them, its two clubs.
-            val inMenu = st.z == "side"
-            val channels = focused?.let { fb.channels[it.id] }.orEmpty()
-            val remind = focused != null && app.canRemind(focused)
-            if (focused != null) {
-                Tx(leagueAndRound(focused), 15, 800, text(.85f), spacing = .03f)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    // A finger goes straight to a club, a channel or a line of the menu, and presses it.
-                    fun pick(side: Int, team: Int = 0): () -> Unit = { app.touch(false, press = true) { app.foot = st.copy(z = "side", side = side, team = team) } }
-                    TeamHead(focused.home, fb.isFavourite(focused.home), inMenu, inMenu && st.side < 0 && st.team == 0, Modifier.weight(1f).tap(pick(-1, 0)))
-                    Column(Modifier.width(110.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Tx(scoreOrTime(focused), 36, 800, spacing = -.02f)
-                        fb.clock(focused).let { if (it.isNotEmpty()) LiveBadge(it, if (focused.live) T.Live else white(.22f)) }
-                    }
-                    TeamHead(focused.away, fb.isFavourite(focused.away), inMenu, inMenu && st.side < 0 && st.team == 1, Modifier.weight(1f).tap(pick(-1, 1)))
+        if (st.tab == 0 && !app.footballCards) MatchMenu(app, st, focused, Modifier.width(400.dp).fillMaxHeight().panel().padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 18.dp))
+    }
+    // With the matches as cards, a match's menu is not always there: it comes over the cards when OK is held on one.
+    AnimatedVisibility(
+        app.footballCards && st.tab == 0 && st.z == "side",
+        enter = slideInHorizontally(tween(220)) { it / 4 } + fadeIn(tween(160)), exit = slideOutHorizontally(tween(180)) { it / 4 } + fadeOut(tween(140)),
+    ) {
+        Box(Modifier.fillMaxSize().padding(top = 92.dp, end = 20.dp, bottom = 20.dp), contentAlignment = Alignment.CenterEnd) {
+            // Solid under its glass rim: the cards it lies over must not show through its text.
+            MatchMenu(app, st, focused, Modifier.width(400.dp).fillMaxHeight().round(22, Color(0xFF12151B)).panel(22, Color.Transparent, white(.22f)).padding(start = 22.dp, end = 22.dp, top = 18.dp, bottom = 18.dp))
+        }
+    }
+}
+
+/** A match's own menu: its two clubs (OK follows one), every channel of the viewer's that shows it, its details, its reminder. */
+@Composable
+private fun MatchMenu(app: AppState, st: FootballState, focused: Fixture?, modifier: Modifier) {
+    val fb = app.football
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // A menu once ▶ has stepped into it: the match's channels, its details, its reminder; above them, its two clubs.
+        val inMenu = st.z == "side"
+        val channels = focused?.let { fb.channels[it.id] }.orEmpty()
+        val remind = focused != null && app.canRemind(focused)
+        if (focused != null) {
+            Tx(leagueAndRound(focused), 15, 800, text(.85f), spacing = .03f)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                // A finger goes straight to a club, a channel or a line of the menu, and presses it.
+                fun pick(side: Int, team: Int = 0): () -> Unit = { app.touch(false, press = true) { app.foot = st.copy(z = "side", side = side, team = team) } }
+                TeamHead(focused.home, fb.isFavourite(focused.home), inMenu, inMenu && st.side < 0 && st.team == 0, Modifier.weight(1f).tap(pick(-1, 0)))
+                Column(Modifier.width(110.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Tx(scoreOrTime(focused), 36, 800, spacing = -.02f)
+                    fb.clock(focused).let { if (it.isNotEmpty()) LiveBadge(it, if (focused.live) T.Live else white(.22f)) }
                 }
-                Divider()
-                val announced = fb.announced[focused.id].orEmpty()
-                if (announced.isNotEmpty()) Tx(tr("Announced on %s", announced.joinToString(", ")), 16, 700, maxLines = 2, lineHeight = 1.3f)
-                // The reminder's line takes the place of one channel.
-                val rows = if (remind) SIDE_ROWS - 1 else SIDE_ROWS
-                val at = if (inMenu) st.side.coerceIn(0, channels.size) else 0
-                val count = if (channels.size > rows) "  ·  " + tr("%d OF %d", minOf(at, channels.size - 1) + 1, channels.size) else ""
-                Tx(if (channels.isEmpty()) tr("NOT FOUND AMONG YOUR CHANNELS") else tr("ON YOUR CHANNELS") + count, 14, 800, text(.75f), spacing = .06f)
-                if (channels.isEmpty()) {
-                    Tx(
-                        fb.guideNote.ifEmpty { tr("No channel of yours carries that name, and none lists this match in its guide around kick-off.") },
-                        16, color = text(.85f), maxLines = 4, lineHeight = 1.45f,
-                    )
-                } else {
-                    val top = windowTop(minOf(at, channels.size - 1), channels.size, rows, lead = rows - 2)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (i in top until minOf(channels.size, top + rows)) {
-                            val c = channels[i]
-                            val on = inMenu && i == st.side
-                            Tint(on) {
-                                Row(
-                                    Modifier.fillMaxWidth().height(44.dp).tap { app.touch(false, press = true) { app.foot = st.copy(z = "side", side = i) } }
-                                        .glow(on, 12).round(12, fill(on, Color.Transparent)).padding(horizontal = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Logo(c.logo, c.name, 32, 8, focused = on, textSize = 11)
-                                    Tx(c.name, 16, if (i == 0) 800 else 600, modifier = Modifier.weight(1f))
-                                    if (i == 0 && !inMenu) KeyTag(tr("OK"))
-                                }
+                TeamHead(focused.away, fb.isFavourite(focused.away), inMenu, inMenu && st.side < 0 && st.team == 1, Modifier.weight(1f).tap(pick(-1, 1)))
+            }
+            Divider()
+            val announced = fb.announced[focused.id].orEmpty()
+            if (announced.isNotEmpty()) Tx(tr("Announced on %s", announced.joinToString(", ")), 16, 700, maxLines = 2, lineHeight = 1.3f)
+            // The reminder's line takes the place of one channel.
+            val rows = if (remind) SIDE_ROWS - 1 else SIDE_ROWS
+            val at = if (inMenu) st.side.coerceIn(0, channels.size) else 0
+            val count = if (channels.size > rows) "  ·  " + tr("%d OF %d", minOf(at, channels.size - 1) + 1, channels.size) else ""
+            Tx(if (channels.isEmpty()) tr("NOT FOUND AMONG YOUR CHANNELS") else tr("ON YOUR CHANNELS") + count, 14, 800, text(.75f), spacing = .06f)
+            if (channels.isEmpty()) {
+                Tx(
+                    fb.guideNote.ifEmpty { tr("No channel of yours carries that name, and none lists this match in its guide around kick-off.") },
+                    16, color = text(.85f), maxLines = 4, lineHeight = 1.45f,
+                )
+            } else {
+                val top = windowTop(minOf(at, channels.size - 1), channels.size, rows, lead = rows - 2)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (i in top until minOf(channels.size, top + rows)) {
+                        val c = channels[i]
+                        val on = inMenu && i == st.side
+                        Tint(on) {
+                            Row(
+                                Modifier.fillMaxWidth().height(44.dp).tap { app.touch(false, press = true) { app.foot = st.copy(z = "side", side = i) } }
+                                    .glow(on, 12).round(12, fill(on, Color.Transparent)).padding(horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Logo(c.logo, c.name, 32, 8, focused = on, textSize = 11)
+                                Tx(c.name, 16, if (i == 0) 800 else 600, modifier = Modifier.weight(1f))
+                                if (i == 0 && !inMenu) KeyTag(tr("OK"))
                             }
                         }
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
-            if (focused != null) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                fun line(side: Int): () -> Unit = { app.touch(false, press = true) { app.foot = st.copy(z = "side", side = side) } }
-                SideAction(Icons.Stats, tr("Line-ups, events and stats"), inMenu && st.side == channels.size, line(channels.size)) { Ic(Icons.ChevronRight, 20) }
-                if (remind) {
-                    val set = app.reminderOn(focused)
-                    SideAction(if (set) Icons.BellOn else Icons.Bell, tr("Remind me at kick-off"), inMenu && st.side == channels.size + 1, line(channels.size + 1)) { Tx(tr(if (set) "On" else "Off"), 16, 800) }
+        }
+        Spacer(Modifier.weight(1f))
+        if (focused != null) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            fun line(side: Int): () -> Unit = { app.touch(false, press = true) { app.foot = st.copy(z = "side", side = side) } }
+            SideAction(Icons.Stats, tr("Line-ups, events and stats"), inMenu && st.side == channels.size, line(channels.size)) { Ic(Icons.ChevronRight, 20) }
+            if (remind) {
+                val set = app.reminderOn(focused)
+                SideAction(if (set) Icons.BellOn else Icons.Bell, tr("Remind me at kick-off"), inMenu && st.side == channels.size + 1, line(channels.size + 1)) { Tx(tr(if (set) "On" else "Off"), 16, 800) }
+            }
+        }
+        val hint = when {
+            focused == null -> ""
+            !inMenu -> tr(if (channels.isEmpty()) "OK  Details      ▶  Reminder, teams" else "OK  Watch      ▶  Channels, reminder, teams")
+            st.side < 0 -> (if (st.team > 0) focused.away else focused.home).let { tr(if (fb.isFavourite(it)) "OK  Stop following %s" else "OK  Follow %s", it.name) }
+            st.side == 0 -> tr("OK  Choose      ▲  Teams, then reminder      ◀  Matches")
+            else -> tr("OK  Choose      ▶  Details      ◀  Matches")
+        }
+        Tx(hint, 15, color = text(.8f))
+    }
+}
+
+// ------------------------------------------------------------------ the matches as cards
+
+private const val CARD_W = 229
+private const val CARD_H = 146
+private const val FEATURED_H = 300
+private const val SHELF_H = 30 + CARD_H
+private const val ROW_GAP = 18
+
+/**
+ * The Matches tab as cards (see [AppState.hubCardRows]): above them a line for the followed clubs' next
+ * match; then the featured matches, one large and four beside it; then a row of cards for each day. The
+ * rows slide up as the focus goes down, and each row slides sideways under its own focus.
+ */
+@Composable
+private fun MatchCards(app: AppState, st: FootballState) {
+    val fb = app.football
+    val rows = app.hubCardRows()
+    if (rows.isEmpty()) {
+        if (!fb.loading) Tx(tr(if (fb.error != null) "Fixtures couldn't be loaded." else "No match today or tomorrow in the competitions you follow."), 17, color = text(.85f), modifier = Modifier.padding(12.dp))
+        return
+    }
+    val (fr, fc) = app.cardFocus(rows)
+    val active = st.z == "list" || st.z == "side"
+    app.homeMatch()?.let { NextMatchLine(app, it) }
+    val featured = rows[0].first.isEmpty()
+    // How far the rows above the one in focus have slid out of the way.
+    val top = if (fr == 0) 0 else (if (featured) FEATURED_H + ROW_GAP else 0) + (fr - if (featured) 1 else 0) * (SHELF_H + ROW_GAP)
+    val slid by animateFloatAsState(top.toFloat(), Glide, label = "cards")
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).graphicsLayer { translationY = -slid.dp.toPx() }, verticalArrangement = Arrangement.spacedBy(ROW_GAP.dp)) {
+            rows.forEachIndexed { r, (title, list) ->
+                val at = if (active && r == fr) fc else -1
+                if (title.isEmpty()) FeaturedRow(app, list, at) else Shelf(app, r, title, list, at, if (r == fr) fc else 0)
+            }
+        }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
+            Box(Modifier.round(999, Color(0xE612151B)).padding(horizontal = 16.dp, vertical = 7.dp)) { Tx(tr("OK  Watch      Hold OK  Channels, reminder, teams"), 14, color = text(.85f)) }
+        }
+    }
+}
+
+/** The followed clubs' next match on one line: who, when, on which channel once that is known, and how long until kick-off. */
+@Composable
+private fun NextMatchLine(app: AppState, f: Fixture) {
+    val (home, away) = clubColours(f)
+    val channel = app.football.channels[f.id]?.firstOrNull()?.name
+    val left = f.kickoff - app.now
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 12.dp).height(46.dp).clip(RoundedCornerShape(14.dp))
+            .drawBehind { drawRect(Brush.horizontalGradient(listOf(home.copy(alpha = .30f), away.copy(alpha = .16f), Color.Transparent))) }.padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Crest(f.home, 26); Crest(f.away, 26)
+        Tx("${f.home.name} – ${f.away.name}", 18, 800)
+        Tx(listOfNotNull(tr(f.league), app.matchWhen(f), channel?.let { tr("on %s", it) } ?: tr("channel to be confirmed")).joinToString("  ·  "), 15, color = text(.85f), modifier = Modifier.weight(1f))
+        if (app.football.inPlay(f, app.now) || f.live) LiveBadge() else if (left > 0) Tx(countdown(left), 18, 800)
+    }
+}
+
+/** "1 d 18 h", "2 h 05", "12 min": what is left before kick-off. */
+private fun countdown(millis: Long): String {
+    val m = millis / MINUTE
+    return if (m >= 24 * 60) tr("%d d %d h", m / (24 * 60), m / 60 % 24) else minutesLabel(millis)
+}
+
+@Composable
+private fun FeaturedRow(app: AppState, list: List<Fixture>, focus: Int) {
+    Row(Modifier.height(FEATURED_H.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        HeroCard(app, list[0], focus == 0, Modifier.weight(1f).fillMaxHeight().tap { app.tapCard(0, 0) })
+        if (list.size > 1) Column(Modifier.width((2 * 283 + 14).dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            for (line in 0..1) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                for (col in 0..1) {
+                    val i = 1 + line * 2 + col
+                    val f = list.getOrNull(i)
+                    if (f == null) Box(Modifier.weight(1f)) else MatchCard(app, f, focus == i, Modifier.weight(1f).fillMaxHeight().tap { app.tapCard(0, i) })
                 }
             }
-            val hint = when {
-                focused == null -> ""
-                !inMenu -> tr(if (channels.isEmpty()) "OK  Details      ▶  Reminder, teams" else "OK  Watch      ▶  Channels, reminder, teams")
-                st.side < 0 -> (if (st.team > 0) focused.away else focused.home).let { tr(if (fb.isFavourite(it)) "OK  Stop following %s" else "OK  Follow %s", it.name) }
-                st.side == 0 -> tr("OK  Choose      ▲  Teams, then reminder      ◀  Matches")
-                else -> tr("OK  Choose      ▶  Details      ◀  Matches")
+        }
+    }
+}
+
+/** The match put forward: the two crests large on the colours of the two clubs, with what is needed to decide to watch it. */
+@Composable
+private fun HeroCard(app: AppState, f: Fixture, focused: Boolean, modifier: Modifier) {
+    val fb = app.football
+    val (home, away) = clubColours(f)
+    val live = f.live || fb.inPlay(f, app.now)
+    val channel = fb.channels[f.id]?.firstOrNull()
+    Box(
+        modifier.scale(1f + .012f * focusFraction(focused)).glow(focused, 22).clip(RoundedCornerShape(22.dp))
+            .drawBehind {
+                drawRect(Color(0xFF0C0F14))
+                drawRect(Brush.horizontalGradient(listOf(home.copy(alpha = .55f), Color.Transparent), endX = size.width * .62f))
+                drawRect(Brush.horizontalGradient(listOf(Color.Transparent, away.copy(alpha = .42f)), startX = size.width * .45f))
+                drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f)), startY = size.height * .45f))
+            }.focusFill(focused),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (live) LiveBadge(fb.clock(f).ifEmpty { tr("LIVE") }) else Tx(app.matchWhen(f).uppercase(), 15, 800, text(.9f), spacing = .05f)
+            Tx(leagueAndRound(f).uppercase(), 14, 800, text(.8f), Modifier.weight(1f), align = TextAlign.End, spacing = .05f)
+        }
+        Row(Modifier.align(Alignment.Center).padding(bottom = 30.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+            Crest(f.home, 112)
+            Tx(if (f.started && f.homeGoals != null) "${f.homeGoals} – ${f.awayGoals ?: 0}" else formatTime(f.kickoff), 44, 800, spacing = -.02f)
+            Crest(f.away, 112)
+        }
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 24.dp, end = 24.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (fb.isFavourite(f.home) || fb.isFavourite(f.away)) Ic(Icons.Star, 18, GOLD)
+                Tx("${f.home.name} – ${f.away.name}", 26, 800)
             }
-            Tx(hint, 15, color = text(.8f))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (channel != null) { Ic(Icons.Tv, 18, text(.85f)); Tx(channel.name, 16, 600, text(.9f)) } else Tx(tr("Not found among your channels"), 16, color = text(.75f))
+                if (app.canRemind(f) && app.reminderOn(f)) Ic(Icons.BellOn, 17, text(.85f))
+            }
+        }
+    }
+}
+
+/** One match as a card: a strip in the two clubs' colours, the competition, the two sides one under the other with the score, and when or where. */
+@Composable
+private fun MatchCard(app: AppState, f: Fixture, focused: Boolean, modifier: Modifier) {
+    val fb = app.football
+    val (home, away) = clubColours(f)
+    val live = f.live || fb.inPlay(f, app.now)
+    val clock = fb.clock(f)
+    val channel = fb.channels[f.id]?.firstOrNull()
+    Column(
+        modifier.scale(1f + .02f * focusFraction(focused)).glow(focused, 18).clip(RoundedCornerShape(18.dp)).background(white(.06f)).focusFill(focused)
+            .drawBehind {
+                // The strip along the top: the home side's colour, then the visitors'.
+                val h = 4.dp.toPx()
+                drawRect(home, size = androidx.compose.ui.geometry.Size(size.width / 2, h))
+                drawRect(away, Offset(size.width / 2, 0f), androidx.compose.ui.geometry.Size(size.width / 2, h))
+            }.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tx(tr(f.league), 14, color = text(.75f), modifier = Modifier.weight(1f))
+            if (live) LiveBadge(clock.ifEmpty { tr("LIVE") }) else Tx(if (f.settled) clock else app.matchWhen(f), 14, 800, text(.9f))
+        }
+        for ((team, goals) in listOf(f.home to f.homeGoals, f.away to f.awayGoals)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Crest(team, 26)
+                Tx(team.name, 18, 800, modifier = Modifier.weight(1f))
+                if (fb.isFavourite(team)) Ic(Icons.Star, 14, GOLD)
+                if (f.started && goals != null) Tx(goals.toString(), 19, 800)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (channel != null) { Ic(Icons.Tv, 15, text(.7f)); Tx(channel.name, 13, color = text(.75f), modifier = Modifier.weight(1f)) } else Spacer(Modifier.weight(1f))
+            if (app.canRemind(f) && app.reminderOn(f)) Ic(Icons.BellOn, 15, text(.7f))
+        }
+    }
+}
+
+/** One day's matches as a line of cards that slides under the focus; only the cards in view (and one either side) exist. */
+@Composable
+private fun Shelf(app: AppState, row: Int, title: String, list: List<Fixture>, focus: Int, at: Int) {
+    val first = windowTop(at, list.size, 5, lead = 2)
+    val slid by animateFloatAsState(first.toFloat(), Glide, label = "shelf")
+    Column(Modifier.height(SHELF_H.dp)) {
+        Box(Modifier.height(30.dp).padding(start = 4.dp), contentAlignment = Alignment.TopStart) { Tx(title, 14, 800, text(.75f), spacing = .06f) }
+        Box(Modifier.fillMaxWidth().height(CARD_H.dp)) {
+            for (i in maxOf(0, first - 1)..minOf(list.size - 1, first + 5)) key(list[i].id) {
+                MatchCard(
+                    app, list[i], focus == i,
+                    Modifier.graphicsLayer { translationX = (i - slid) * (CARD_W + 14).dp.toPx() }.size(CARD_W.dp, CARD_H.dp).tap { app.tapCard(row, i) },
+                )
+            }
         }
     }
 }

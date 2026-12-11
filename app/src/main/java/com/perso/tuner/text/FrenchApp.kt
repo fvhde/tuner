@@ -40,6 +40,9 @@ internal val FR_APP: Map<String, String> = mapOf(
     "Live TV plays slightly faster for a minute after a channel opens, then stays about 4 s behind the provider instead of 15." to
         "Le direct est lu un peu plus vite après l'ouverture d'une chaîne, puis reste à 4 s du fournisseur au lieu de 15.",
     "catching up with live" to "rattrape le direct",
+    "Matches shown as" to "Affichage des matchs", "Cards" to "Cartes", "List" to "Liste",
+    "Cards put a featured match first, then a row for each day; the list is one line per match with its channels beside it." to
+        "Les cartes mettent un match à l'affiche puis une rangée par jour ; la liste montre une ligne par match avec ses chaînes à côté.",
     // Football: the hub's day headings, following a club, reminders, goals.
     "TODAY · %s" to "AUJOURD'HUI · %s", "TOMORROW · %s" to "DEMAIN · %s", "YESTERDAY · RESULTS" to "HIER · RÉSULTATS",
     "Following %s: its matches come first" to "Vous suivez %s : ses matchs passent en premier", "No longer following %s" to "Vous ne suivez plus %s",

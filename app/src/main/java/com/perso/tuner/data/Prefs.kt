@@ -212,6 +212,11 @@ class Prefs(private val context: Context) {
         get() = sp.getBoolean("matchRate", true)
         set(v) = sp.edit().putBoolean("matchRate", v).apply()
 
+    /** The Football screen's matches as cards (a featured match, then a row a day) rather than as one list. */
+    var footballCards: Boolean
+        get() = sp.getBoolean("footballCards", true)
+        set(v) = sp.edit().putBoolean("footballCards", v).apply()
+
     /** Clear glass (true: barely tinted, told by its edge) or frosted (the darker pane). */
     var glassClear: Boolean
         get() = sp.getBoolean("glassClear", true)

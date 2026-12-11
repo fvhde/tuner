@@ -107,7 +107,7 @@ const val SEARCH_ROWS = 9
  * [side]: the line of the focused match's own menu (its channels, its details, its reminder) when [z] is "side";
  * -1 is the heading above them, where [team] (0 or 1) is the club that OK follows or stops following.
  */
-data class FootballState(val z: String = "list", val nav: Int = 0, val i: Int = 0, val tab: Int = 0, val comp: Int = 0, val row: Int = 0, val side: Int = 0, val team: Int = 0, val club: Int = 0)
+data class FootballState(val z: String = "list", val nav: Int = 0, val i: Int = 0, val tab: Int = 0, val comp: Int = 0, val row: Int = 0, val side: Int = 0, val team: Int = 0, val club: Int = 0, val cr: Int = 0, val cc: Int = 0)
 
 /** The picture Home shows while nothing plays: a match of the followed clubs, or a poster. */
 data class HomeArt(val match: Fixture? = null, val poster: String? = null)
@@ -256,6 +256,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     var glass by mutableStateOf(true)
         private set
     var glassClear by mutableStateOf(true)
+        private set
+    var footballCards by mutableStateOf(true)
         private set
     var autoUpdate by mutableStateOf(true)
         private set
@@ -409,6 +411,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             motion = repo.prefs.motion
             glass = repo.prefs.glass
             glassClear = repo.prefs.glassClear
+            footballCards = repo.prefs.footballCards
             autoUpdate = repo.prefs.autoUpdate
             glassBlur = repo.prefs.glassBlur
             backdrop = repo.prefs.backdrop.coerceIn(0, BACKDROPS.size - 1)
@@ -1286,6 +1289,79 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             }
     }
 
+    // ---------------------------------------------------------------- the matches as cards
+
+    /**
+     * The Matches tab laid out as cards: a first row without a title, the featured matches (the first of
+     * them shown large, four more beside it), then one row for each day of [hubLines]. Featured are the
+     * matches worth looking at now: those being played, the followed clubs' first, then the next to kick off.
+     */
+    fun hubCardRows(): List<Pair<String, List<Fixture>>> {
+        val days = ArrayList<Pair<String, ArrayList<Fixture>>>()
+        for (line in hubLines()) when (line) {
+            is HubLine.Head -> days += line.title to ArrayList()
+            is HubLine.Match -> days.lastOrNull()?.second?.add(line.fixture)
+        }
+        fun rank(f: Fixture) = (if (football.inPlay(f, now) || f.live) 0 else 2) + if (football.ours(f)) 0 else 1
+        val featured = football.fixtures.filter { !it.settled && it.kickoff < now + 30 * 60 * MINUTE }.sortedWith(compareBy<Fixture>({ rank(it) }, { it.kickoff })).take(5)
+        return (if (featured.isEmpty()) emptyList() else listOf("" to featured)) + days.filter { it.second.isNotEmpty() }
+    }
+
+    /** Where the focus is among the cards. The match in focus is the one [FootballState.i] points at: when something else moved that, the card follows. */
+    fun cardFocus(rows: List<Pair<String, List<Fixture>>>): Pair<Int, Int> {
+        val wanted = (hubLines().getOrNull(foot.i) as? HubLine.Match)?.fixture?.id
+        rows.getOrNull(foot.cr)?.second?.getOrNull(foot.cc)?.let { if (wanted == null || it.id == wanted) return foot.cr to foot.cc }
+        rows.forEachIndexed { r, row -> row.second.indexOfFirst { it.id == wanted }.let { if (it >= 0) return r to it } }
+        return 0 to 0
+    }
+
+    private fun aimCard(rows: List<Pair<String, List<Fixture>>>, r: Int, c: Int) {
+        val f = rows.getOrNull(r)?.second?.getOrNull(c) ?: return
+        foot = foot.copy(z = "list", cr = r, cc = c, i = hubLines().indexOfFirst { it is HubLine.Match && it.fixture.id == f.id }.coerceAtLeast(0))
+    }
+
+    /** A tap on a card: the first one takes the focus, the second presses it. */
+    fun tapCard(r: Int, c: Int) {
+        val rows = hubCardRows()
+        touch(foot.z == "list" && cardFocus(rows) == (r to c)) { aimCard(rows, r, c) }
+    }
+
+    /**
+     * The arrows among the cards. The featured row is one large card (0) and a square of four beside it
+     * (1 2 over 3 4); every other row is a line of cards. OK watches the match, or opens what is known
+     * about it; holding OK opens its menu (its other channels, its details, its reminder, its two clubs).
+     */
+    private fun kCards(k: Key): Boolean {
+        val st = foot
+        val rows = hubCardRows()
+        if (rows.isEmpty()) { if (k == Key.Up) foot = st.copy(z = "tabs"); return true }
+        val (r, c) = cardFocus(rows)
+        val n = rows[r].second.size
+        val match = rows[r].second.getOrNull(c)
+        fun go(row: Int, col: Int) = aimCard(rows, row, col)
+        val square = rows[0].first.isEmpty() && r == 0
+        when (k) {
+            Key.Ok -> if (match != null) football.channels[match.id]?.firstOrNull()?.let { playLive(it) } ?: openMatch(match.id)
+            Key.Menu -> if (match != null) { aimCard(rows, r, c); foot = foot.copy(z = "side", side = 0, team = 0) }
+            Key.Right -> if (square) { if (c == 0 && n > 1) go(0, 1) else if (c == 1 && n > 2) go(0, 2) else if (c == 3 && n > 4) go(0, 4) } else if (c < n - 1) go(r, c + 1)
+            Key.Left -> if (square) { if (c == 1 || c == 3) go(0, 0) else if (c == 2) go(0, 1) else if (c == 4) go(0, 3) } else if (c > 0) go(r, c - 1)
+            Key.Down -> when {
+                square && c == 1 && n > 3 -> go(0, 3)
+                square && c == 2 && n > 4 -> go(0, 4)
+                r < rows.size - 1 -> go(r + 1, if (square) 0 else minOf(c, rows[r + 1].second.size - 1))
+                else -> Unit
+            }
+            Key.Up -> when {
+                square && c == 3 -> go(0, 1)
+                square && c == 4 -> go(0, 2)
+                r == 0 -> foot = st.copy(z = "tabs")
+                else -> go(r - 1, if (rows[r - 1].first.isEmpty()) 0 else minOf(c, rows[r - 1].second.size - 1))
+            }
+            else -> Unit
+        }
+        return true
+    }
+
     /** Fetches what the current hub tab shows (tables and scorers are kept for hours, so this is usually free). */
     private fun loadHubTab() {
         val code = TABLE_COMPETITIONS[foot.comp.coerceIn(0, TABLE_COMPETITIONS.size - 1)].first
@@ -1396,6 +1472,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             }
             return true
         }
+        if (footballCards) return kCards(k)
         val match = (lines.getOrNull(st.i) as? HubLine.Match)?.fixture
         when (k) {
             Key.Up, Key.Down -> {
@@ -1907,6 +1984,10 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                 ) {
                     prompt = Prompt(tr("Football"), tr("football-data.org key"), repo.prefs.footballDataKey, tr("Paste or type the token from football-data.org's e-mail")) { setFootballDataKey(it) }
                 },
+                SetRow(
+                    tr("Matches shown as"), tr("Cards put a featured match first, then a row for each day; the list is one line per match with its channels beside it."),
+                    "value", tr(if (footballCards) "Cards" else "List"),
+                ) { footballCards = !footballCards; repo.prefs.footballCards = footballCards },
                 SetRow(tr("Data delay"), tr("Holds match data back so a goal isn't announced before your stream shows it"), "value", if (footballDelay == 0) trc("delay", "None") else "$footballDelay s") {
                     footballDelay = FOOTBALL_DELAYS[(FOOTBALL_DELAYS.indexOf(footballDelay) + 1) % FOOTBALL_DELAYS.size]
                     repo.prefs.footballDelay = footballDelay
