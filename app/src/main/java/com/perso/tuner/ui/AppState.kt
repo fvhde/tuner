@@ -1312,12 +1312,24 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         return (if (featured.isEmpty()) emptyList() else listOf("" to featured)) + days.filter { it.second.isNotEmpty() }
     }
 
-    /** Where the focus is among the cards. The match in focus is the one [FootballState.i] points at: when something else moved that, the card follows. */
+    /**
+     * Where the focus is among the cards: a place, not a match. The featured row is put in order again
+     * whenever something is learnt (a channel found, a kick-off), and a focus that followed its match
+     * would be carried off to another row while the viewer was only looking.
+     */
     fun cardFocus(rows: List<Pair<String, List<Fixture>>>): Pair<Int, Int> {
-        val wanted = (hubLines().getOrNull(foot.i) as? HubLine.Match)?.fixture?.id
-        rows.getOrNull(foot.cr)?.second?.getOrNull(foot.cc)?.let { if (wanted == null || it.id == wanted) return foot.cr to foot.cc }
-        rows.forEachIndexed { r, row -> row.second.indexOfFirst { it.id == wanted }.let { if (it >= 0) return r to it } }
-        return 0 to 0
+        if (rows.isEmpty()) return 0 to 0
+        val r = foot.cr.coerceIn(0, rows.size - 1)
+        return r to foot.cc.coerceIn(0, maxOf(0, rows[r].second.size - 1))
+    }
+
+    /**
+     * The match in focus in the Matches tab: the card at the focus's place, or the line of the list. While
+     * the match's own menu is open it is the match the menu was opened on, whatever moves underneath.
+     */
+    fun hubFocus(): Fixture? {
+        if (footballCards && foot.z != "side") hubCardRows().let { rows -> cardFocus(rows).let { (r, c) -> return rows.getOrNull(r)?.second?.getOrNull(c) } }
+        return (hubLines().getOrNull(foot.i) as? HubLine.Match)?.fixture
     }
 
     private fun aimCard(rows: List<Pair<String, List<Fixture>>>, r: Int, c: Int) {
@@ -1412,7 +1424,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         }
         if (st.z == "side") {
             // The focused match's own menu: every channel showing it, its details, its reminder; above them, its two clubs.
-            val match = (lines.getOrNull(st.i) as? HubLine.Match)?.fixture ?: run { foot = st.copy(z = "list"); return true }
+            val match = hubFocus() ?: run { foot = st.copy(z = "list"); return true }
             val list = football.channels[match.id].orEmpty()
             val last = list.size + if (canRemind(match)) 1 else 0
             if (st.side < 0) {
@@ -1577,7 +1589,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         fun crests(f: Fixture?) = f?.let { it.home.logo to it.away.logo } ?: (null to null)
         matchPanel?.let { return crests(football.fixture(it.id)) }
         return when (screen) {
-            Screen.Football -> if (foot.tab == 0) crests((hubLines().getOrNull(foot.i) as? HubLine.Match)?.fixture) else null to null
+            Screen.Football -> if (foot.tab == 0) crests(hubFocus()) else null to null
             Screen.Movies -> vod.items(true).getOrNull(vod.movies.i)?.poster to null
             Screen.Series -> vod.items(false).getOrNull(vod.series.i)?.poster to null
             Screen.MovieDetail -> vod.movie?.poster to null
@@ -1637,6 +1649,10 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         val lines = hubLines()
         val i = lines.indexOfFirst { it is HubLine.Match && it.fixture.id == f.id }
         foot = foot.copy(z = "list", tab = 0, i = if (i >= 0) i else lines.indexOfFirst { it is HubLine.Match }.coerceAtLeast(0))
+        // As cards: on that match's card, in the first row that has it.
+        if (footballCards) hubCardRows().let { rows ->
+            rows.forEachIndexed { r, row -> row.second.indexOfFirst { it.id == f.id }.let { if (it >= 0) { foot = foot.copy(cr = r, cc = it); return } } }
+        }
     }
 
     /** A reminder can be asked for until kick-off. */

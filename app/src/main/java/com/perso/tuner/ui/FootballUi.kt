@@ -119,7 +119,7 @@ fun FootballScreen(app: AppState) {
         return
     }
     val lines = app.hubLines()
-    val focused = (lines.getOrNull(st.i) as? HubLine.Match)?.fixture
+    val focused = app.hubFocus()
     Row(Modifier.fillMaxSize().padding(start = 20.dp, top = 92.dp, end = 20.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight().panel().padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
