@@ -1,5 +1,6 @@
 package com.perso.tuner.ui
 
+import androidx.compose.ui.layout.layout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -266,6 +267,16 @@ private const val FEATURED_H = 300
 private const val SHELF_H = 30 + CARD_H
 private const val ROW_GAP = 18
 
+/** The room left round the cards, inside the area they are cut to, for the growth and the halo of the one in focus. */
+private const val CARD_ROOM = 10
+
+/** Lets what follows be wider than its place by [by] on each side, centred on it. */
+private fun Modifier.outset(by: androidx.compose.ui.unit.Dp): Modifier = layout { measurable, constraints ->
+    val extra = by.roundToPx()
+    val placeable = measurable.measure(constraints.copy(minWidth = constraints.minWidth + 2 * extra, maxWidth = constraints.maxWidth + 2 * extra))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
+}
+
 /**
  * The Matches tab as cards (see [AppState.hubCardRows]): above them a line for the followed clubs' next
  * match; then the featured matches, one large and four beside it; then a row of cards for each day. The
@@ -276,7 +287,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.MatchCards(app: AppSt
     val fb = app.football
     val rows = app.hubCardRows()
     // "All" or "Live", and beside them the followed clubs' next match.
-    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).height(46.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(bottom = (12 - CARD_ROOM).dp).height(46.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         val playing = app.liveCount()
         for (live in listOf(false, true)) {
             val chosen = st.live == live
@@ -305,7 +316,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.MatchCards(app: AppSt
     // How far the rows above the one in focus have slid out of the way.
     val top = if (fr == 0) 0 else (if (featured) FEATURED_H + ROW_GAP else 0) + (fr - if (featured) 1 else 0) * (SHELF_H + ROW_GAP)
     val slid by animateFloatAsState(top.toFloat(), Glide, label = "cards")
-    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+    // The rows are cut where they slide out at the top and bottom. Sideways and at the top the cut is set a
+    // little outside the cards: a card in focus grows and has a halo, and cut flush it lost its left edge.
+    Box(Modifier.weight(1f).fillMaxWidth().outset(CARD_ROOM.dp).clipToBounds().padding(start = CARD_ROOM.dp, end = CARD_ROOM.dp, top = CARD_ROOM.dp)) {
         Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).graphicsLayer { translationY = -slid.dp.toPx() }, verticalArrangement = Arrangement.spacedBy(ROW_GAP.dp)) {
             rows.forEachIndexed { r, (title, list) ->
                 val at = if (active && r == fr) fc else -1
