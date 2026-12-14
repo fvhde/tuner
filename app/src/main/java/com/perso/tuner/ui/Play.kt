@@ -54,6 +54,7 @@ import com.perso.tuner.data.Channel
 import com.perso.tuner.data.FolderRef
 import com.perso.tuner.data.after
 import com.perso.tuner.data.at
+import com.perso.tuner.data.label
 import com.perso.tuner.player.PlayStatus
 import com.perso.tuner.player.showsEvenly
 import com.perso.tuner.text.Lang
@@ -272,11 +273,11 @@ private fun ScoresStrip(app: AppState) {
 private fun ScoreChip(app: AppState, f: com.perso.tuner.data.Fixture, modifier: Modifier) {
     val clock = app.football.clock(f)
     Row(modifier.height(40.dp).round(12, white(.08f)).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Tx(f.home.name, 16, 700, modifier = Modifier.weight(1f), align = TextAlign.End)
+        Tx(f.home.label, 16, 700, modifier = Modifier.weight(1f), align = TextAlign.End)
         Crest(f.home, 24)
         Tx(if (f.started && f.homeGoals != null) "${f.homeGoals} – ${f.awayGoals ?: 0}" else "–", 17, 800, modifier = Modifier.width(50.dp), align = TextAlign.Center)
         Crest(f.away, 24)
-        Tx(f.away.name, 16, 700, modifier = Modifier.weight(1f))
+        Tx(f.away.label, 16, 700, modifier = Modifier.weight(1f))
         Box(Modifier.width(62.dp), contentAlignment = Alignment.CenterEnd) {
             if (f.live) LiveBadge(clock) else Tx(if (f.started || clock.isNotEmpty()) clock else formatTime(f.kickoff), 14, 800, text(.8f))
         }

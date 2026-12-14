@@ -72,6 +72,8 @@ import com.perso.tuner.data.MatchEvent
 import com.perso.tuner.data.competitionName
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.perso.tuner.data.Team
+import com.perso.tuner.data.label
+import com.perso.tuner.data.teamName
 import com.perso.tuner.data.roundName
 import com.perso.tuner.text.Lang
 import com.perso.tuner.text.ordinal
@@ -136,7 +138,7 @@ fun FootballScreen(app: AppState) {
                     }
                 }
                 val note = if (st.tab == 0) fb.error ?: fb.guideNote.ifEmpty { if (fb.loading && lines.isEmpty()) tr("Loading fixtures…") else "" }
-                else fb.tablesError ?: app.tableRow()?.let { tr(if (fb.follows(it)) "OK  Stop following %s" else "OK  Follow %s", it.team.name) }.orEmpty()
+                else fb.tablesError ?: app.tableRow()?.let { tr(if (fb.follows(it)) "OK  Stop following %s" else "OK  Follow %s", it.team.label) }.orEmpty()
                 Tx(note, 15, color = T.Warn.takeIf { (st.tab == 0 && fb.error != null) || (st.tab != 0 && fb.tablesError != null) } ?: text(.8f), modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
             }
             if (st.tab == 3) {
@@ -255,7 +257,7 @@ private fun MatchMenu(app: AppState, st: FootballState, focused: Fixture?, modif
         val hint = when {
             focused == null -> ""
             !inMenu -> tr(if (channels.isEmpty()) "OK  Details      ▶  Reminder, teams" else "OK  Watch      ▶  Channels, reminder, teams")
-            st.side < 0 -> (if (st.team > 0) focused.away else focused.home).let { tr(if (fb.isFavourite(it)) "OK  Stop following %s" else "OK  Follow %s", it.name) }
+            st.side < 0 -> (if (st.team > 0) focused.away else focused.home).let { tr(if (fb.isFavourite(it)) "OK  Stop following %s" else "OK  Follow %s", it.label) }
             st.side == 0 -> tr("OK  Choose      ▲  Teams, then reminder      ◀  Matches")
             else -> tr("OK  Choose      ▶  Details      ◀  Matches")
         }
@@ -345,7 +347,7 @@ private fun NextMatchLine(app: AppState, f: Fixture, modifier: Modifier) {
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         Crest(f.home, 26); Crest(f.away, 26)
-        Tx("${f.home.name} – ${f.away.name}", 18, 800)
+        Tx("${f.home.label} – ${f.away.label}", 18, 800)
         Tx(listOfNotNull(tr(f.league), app.matchWhen(f), channel?.let { tr("on %s", it) } ?: tr("channel to be confirmed")).joinToString("  ·  "), 15, color = text(.85f), modifier = Modifier.weight(1f))
         if (app.football.inPlay(f, app.now)) LiveBadge() else if (left > 0) Tx(countdown(left), 18, 800)
     }
@@ -401,7 +403,7 @@ private fun HeroCard(app: AppState, f: Fixture, focused: Boolean, modifier: Modi
         Column(Modifier.align(Alignment.BottomStart).padding(start = 24.dp, end = 24.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (fb.isFavourite(f.home) || fb.isFavourite(f.away)) Ic(Icons.Star, 18, GOLD)
-                Tx("${f.home.name} – ${f.away.name}", 26, 800)
+                Tx("${f.home.label} – ${f.away.label}", 26, 800)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (channel != null) { Ic(Icons.Tv, 18, text(.85f)); Tx(channel.name, 16, 600, text(.9f)) } else Tx(tr("Not found among your channels"), 16, color = text(.75f))
@@ -436,7 +438,7 @@ private fun MatchCard(app: AppState, f: Fixture, focused: Boolean, modifier: Mod
         for ((team, goals) in listOf(f.home to f.homeGoals, f.away to f.awayGoals)) {
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                 Crest(team, 26)
-                Tx(team.name, 18, 800, modifier = Modifier.weight(1f))
+                Tx(team.label, 18, 800, modifier = Modifier.weight(1f))
                 if (fb.isFavourite(team)) Ic(Icons.Star, 14, GOLD)
                 if (f.started && goals != null) Tx(goals.toString(), 19, 800)
             }
@@ -496,7 +498,7 @@ private fun ClubsTab(app: AppState, st: FootballState) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 Crest(Team(f.id, f.name, f.logo), 22)
-                Tx(f.name, 16, 700, onFill(on))
+                Tx(teamName(f.name), 16, 700, onFill(on))
             }
         }
     }
@@ -525,11 +527,11 @@ private fun ClubsTab(app: AppState, st: FootballState) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Tx(formatDay(m.kickoff).replaceFirstChar { it.uppercase() }, 15, 700, modifier = Modifier.width(120.dp))
                         Tx(tr(competitionName(m.code, m.league)), 15, color = LocalSub.current, modifier = Modifier.width(170.dp))
-                        Tx(m.homeName, 17, if (m.homeId == team) 800 else 600, modifier = Modifier.weight(1f), align = TextAlign.End)
+                        Tx(teamName(m.homeName), 17, if (m.homeId == team) 800 else 600, modifier = Modifier.weight(1f), align = TextAlign.End)
                         Crest(Team(0, m.homeName, m.homeCrest), 26)
                         Tx(if (line.result != null) "${m.homeGoals} – ${m.awayGoals}" else formatTime(m.kickoff), 17, 800, modifier = Modifier.width(66.dp), align = TextAlign.Center)
                         Crest(Team(0, m.awayName, m.awayCrest), 26)
-                        Tx(m.awayName, 17, if (m.awayId == team) 800 else 600, modifier = Modifier.weight(1f))
+                        Tx(teamName(m.awayName), 17, if (m.awayId == team) 800 else 600, modifier = Modifier.weight(1f))
                         Box(Modifier.width(34.dp), contentAlignment = Alignment.CenterEnd) { line.result?.let { ResultPills(it.toString()) } }
                     }
                 }
@@ -584,6 +586,8 @@ private fun TablesTab(app: AppState, st: FootballState) {
         else key(code) {
             // Until the focus comes into the table, it shows the followed team's part of it (its group, in a table of fourteen).
             val shown = if (st.z == "table") st.row else app.followedRow(code)
+            // The group's letter heads each group, and the top line in view when a group's first lines have scrolled off.
+            val top = windowTop(shown, rows.size, 9, 4)
             SlidingList(rows.size, shown, 9, 42, gap = 4, lead = 4, cursor = st.z == "table", onTap = { app.foot = st.copy(z = "table", row = it) }, onDrag = { app.foot = st.copy(z = "table", row = it) }) { i, focused ->
                 val r = rows[i]
                 val newGroup = groups && i > 0 && rows[i - 1].group != r.group
@@ -593,11 +597,11 @@ private fun TablesTab(app: AppState, st: FootballState) {
                             .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (groups) Cell(r.group.takeIf { i == 0 || newGroup }.orEmpty(), 84, bold = true)
+                        if (groups) Cell(r.group.takeIf { i == top || newGroup }.orEmpty(), 84, bold = true)
                         Cell(r.position.toString(), 40, bold = true)
                         Box(Modifier.width(38.dp)) { Crest(r.team, 26) }
                         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Tx(r.team.name, 17, 700, modifier = Modifier.weight(1f, fill = false))
+                            Tx(r.team.label, 17, 700, modifier = Modifier.weight(1f, fill = false))
                             if (fb.follows(r)) Ic(Icons.Star, 15, GOLD)
                         }
                         Cell(r.played.toString(), 56); Cell(r.won.toString(), 56); Cell(r.draw.toString(), 56); Cell(r.lost.toString(), 56)
@@ -624,7 +628,7 @@ private fun TablesTab(app: AppState, st: FootballState) {
                         Cell((i + 1).toString(), 40, bold = true)
                         Tx(r.name, 17, 700, modifier = Modifier.weight(1f).padding(start = 8.dp))
                         Row(Modifier.width(300.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Crest(r.team, 24); Tx(r.team.name, 16, color = LocalSub.current)
+                            Crest(r.team, 24); Tx(r.team.label, 16, color = LocalSub.current)
                         }
                         Cell(r.goals.toString(), 80, bold = true); Cell(r.assists.toString(), 90); Cell(r.penalties.toString(), 70); Cell(r.played.toString(), 90)
                     }
@@ -648,7 +652,7 @@ private fun TeamHead(team: Team, followed: Boolean, inMenu: Boolean, focused: Bo
                 if (followed) Ic(Icons.Star, 18, GOLD, Modifier.align(Alignment.TopEnd))
                 else if (inMenu) Ic(Icons.StarOutline, 18, LocalSub.current, Modifier.align(Alignment.TopEnd))
             }
-            Tx(team.name, 17, 800, maxLines = 2, align = TextAlign.Center, lineHeight = 1.2f)
+            Tx(team.label, 17, 800, maxLines = 2, align = TextAlign.Center, lineHeight = 1.2f)
         }
     }
 }
@@ -685,7 +689,7 @@ fun MatchPromptCard(app: AppState, p: MatchPrompt) {
                 Tx((tr(if (p.at >= f.kickoff) "Started at %s" else "Kick-off at %s", formatTime(f.kickoff)) + " · " + tr(f.league)).uppercase(), 13, 800, text(.8f), spacing = .06f)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Crest(f.home, 26)
-                    Tx("${f.home.name} – ${f.away.name}", 20, 800, modifier = Modifier.weight(1f, fill = false))
+                    Tx("${f.home.label} – ${f.away.label}", 20, 800, modifier = Modifier.weight(1f, fill = false))
                     Crest(f.away, 26)
                 }
                 Tx(p.channel?.let { tr("On %s", it.name) } ?: tr("Not found among your channels"), 15, color = text(.85f))
@@ -705,13 +709,13 @@ private fun MatchRow(f: Fixture, clock: String, focused: Boolean, onTv: Boolean,
             Box(Modifier.width(74.dp)) {
                 if (f.live) LiveBadge(clock) else Tx(if (f.finished || clock.isNotEmpty()) clock else formatTime(f.kickoff), 17, 800)
             }
-            Tx(f.home.name, 17, 700, modifier = Modifier.weight(1f), align = TextAlign.End)
+            Tx(f.home.label, 17, 700, modifier = Modifier.weight(1f), align = TextAlign.End)
             if (starHome) Ic(Icons.Star, 14, GOLD)
             Crest(f.home, 30)
             Tx(if (f.started && f.homeGoals != null) "${f.homeGoals} – ${f.awayGoals}" else "–", 18, 800, modifier = Modifier.width(62.dp), align = TextAlign.Center)
             Crest(f.away, 30)
             if (starAway) Ic(Icons.Star, 14, GOLD)
-            Tx(f.away.name, 17, 700, modifier = Modifier.weight(1f))
+            Tx(f.away.label, 17, 700, modifier = Modifier.weight(1f))
             Tx(tr(f.league), 15, color = LocalSub.current, modifier = Modifier.width(166.dp), align = TextAlign.End)
             Box(Modifier.width(20.dp)) { if (bell) Ic(Icons.BellOn, 18, LocalSub.current) }
             Box(Modifier.width(22.dp)) { if (onTv) Ic(Icons.Tv, 20, LocalSub.current) }
@@ -738,9 +742,9 @@ fun MatchStrip(app: AppState, listed: Fixture) {
     ) {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Crest(f.home, 26)
-            Tx(f.home.name, 17, 800, modifier = Modifier.weight(1f, fill = false))
+            Tx(f.home.label, 17, 800, modifier = Modifier.weight(1f, fill = false))
             Tx(if (showScore) "${f.homeGoals ?: 0} – ${f.awayGoals ?: 0}" else if (app.football.inPlay(f, app.now)) "–" else formatTime(f.kickoff), 20, 800)
-            Tx(f.away.name, 17, 800, modifier = Modifier.weight(1f, fill = false))
+            Tx(f.away.label, 17, 800, modifier = Modifier.weight(1f, fill = false))
             Crest(f.away, 26)
             if (showScore) app.football.clock(f).let { if (it.isNotEmpty()) LiveBadge(it, if (f.live) T.Live else white(.22f)) }
         }
@@ -837,12 +841,12 @@ fun MatchPanel(app: AppState, st: MatchPanelState) {
                     if (several) Ic(Icons.ChevronLeft, 20, LocalFg.current.copy(alpha = if (st.head) .9f else .45f))
                     Crest(f.home, 40)
                     // Under a finger, the home side of the heading goes to the match before, the away side to the next.
-                    Tx(f.home.name, 18, 800, modifier = Modifier.weight(1f).tap { if (several) app.stepMatch(false) }, maxLines = 2, lineHeight = 1.15f)
+                    Tx(f.home.label, 18, 800, modifier = Modifier.weight(1f).tap { if (several) app.stepMatch(false) }, maxLines = 2, lineHeight = 1.15f)
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Tx(if (safe) scoreOrTime(f) else "– – –", 36, 800, spacing = -.02f)
                         if (safe) fb.clock(f).let { if (it.isNotEmpty()) LiveBadge(it, if (f.live) T.Live else white(.22f)) }
                     }
-                    Tx(f.away.name, 18, 800, modifier = Modifier.weight(1f).tap { if (several) app.stepMatch(true) }, maxLines = 2, lineHeight = 1.15f, align = TextAlign.End)
+                    Tx(f.away.label, 18, 800, modifier = Modifier.weight(1f).tap { if (several) app.stepMatch(true) }, maxLines = 2, lineHeight = 1.15f, align = TextAlign.End)
                     Crest(f.away, 40)
                     if (several) Ic(Icons.ChevronRight, 20, LocalFg.current.copy(alpha = if (st.head) .9f else .45f))
                 }
@@ -1011,7 +1015,7 @@ private fun FormTab(app: AppState, st: MatchPanelState, f: Fixture) {
         }
         if (p.chances.size == 3) {
             add(FormLine.Head(tr("THE DATA SERVICE'S FORECAST")))
-            add(FormLine.Text(tr("%s %s  ·  draw %s  ·  %s %s", f.home.name, p.chances[0], p.chances[1], f.away.name, p.chances[2])))
+            add(FormLine.Text(tr("%s %s  ·  draw %s  ·  %s %s", f.home.label, p.chances[0], p.chances[1], f.away.label, p.chances[2])))
         }
     }
     SideEffect { app.matchScrollMax = lines.size - 11 }

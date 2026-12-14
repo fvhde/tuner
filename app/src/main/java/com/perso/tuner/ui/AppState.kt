@@ -26,6 +26,8 @@ import com.perso.tuner.data.Repo
 import com.perso.tuner.data.UpdateState
 import com.perso.tuner.data.Updater
 import com.perso.tuner.data.normalizeServer
+import com.perso.tuner.data.label
+import com.perso.tuner.data.teamName
 import com.perso.tuner.player.PlayStatus
 import com.perso.tuner.player.TunerPlayer
 import com.perso.tuner.text.Lang
@@ -1497,7 +1499,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                     // The menu goes round: up from its head lands on its last line, the quick way to the reminder.
                     Key.Up -> foot = st.copy(side = last)
                     Key.Ok -> (if (st.team > 0) match.away else match.home).let { t ->
-                        toast(tr(if (football.toggleFavourite(t, national = match.leagueId in NATIONAL_IDS)) "Following %s: its matches come first" else "No longer following %s", t.name))
+                        toast(tr(if (football.toggleFavourite(t, national = match.leagueId in NATIONAL_IDS)) "Following %s: its matches come first" else "No longer following %s", t.label))
                         // The day's matches have just been put in a new order: stay on this one.
                         hubLines().indexOfFirst { it is HubLine.Match && it.fixture.id == match.id }.takeIf { it >= 0 }?.let { foot = st.copy(i = it) }
                     }
@@ -1558,7 +1560,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                 Key.Up -> foot = if (st.row == 0) st.copy(z = "comp") else st.copy(row = st.row - 1)
                 Key.Down -> foot = st.copy(row = (st.row + 1).coerceAtMost(maxOf(0, hubRows() - 1)))
                 // A table is where a club can be followed on a day it doesn't play.
-                Key.Ok -> tableRow()?.let { r -> toast(tr(if (football.toggleFavourite(r)) "Following %s: its matches come first" else "No longer following %s", r.team.name)) }
+                Key.Ok -> tableRow()?.let { r -> toast(tr(if (football.toggleFavourite(r)) "Following %s: its matches come first" else "No longer following %s", r.team.label)) }
                 else -> Unit
             }
             return true
@@ -1741,7 +1743,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         val on = !reminderOn(f)
         reminders = reminders.filterNot { reminderId(it.fixture) == f.id } + Reminder(f, on)
         repo.prefs.matchReminders = encodeReminders(reminders)
-        toast(tr(if (on) "Reminder set: 5 min before %s – %s" else "No reminder for %s – %s", f.home.name, f.away.name), 3200)
+        toast(tr(if (on) "Reminder set: 5 min before %s – %s" else "No reminder for %s – %s", f.home.label, f.away.label), 3200)
     }
 
     private fun closeMatchPrompt() { promptJob?.cancel(); matchPrompt = null }
@@ -1784,8 +1786,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         if (goalAlerts == 0 || screen == Screen.Setup || watchedFixture()?.id == f.id) return
         scope.launch {
             delay(footballDelay * 1000L)
-            val scorer = if (homeScored) f.home.name else f.away.name
-            toast(tr("GOAL %s", scorer) + "  ·  ${f.home.name} ${f.homeGoals ?: 0}–${f.awayGoals ?: 0} ${f.away.name}${football.clock(f).let { if (it.isNotEmpty()) "  $it" else "" }}", 6000)
+            val scorer = if (homeScored) f.home.label else f.away.label
+            toast(tr("GOAL %s", scorer) + "  ·  ${f.home.label} ${f.homeGoals ?: 0}–${f.awayGoals ?: 0} ${f.away.label}${football.clock(f).let { if (it.isNotEmpty()) "  $it" else "" }}", 6000)
         }
     }
 
@@ -2108,9 +2110,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                     "info", football.favourites.size.toString(),
                 ),
             ) + football.favourites.map { fav ->
-                SetRow(fav.name, tr("OK to stop following"), "action") {
+                SetRow(teamName(fav.name), tr("OK to stop following"), "action") {
                     football.unfollow(fav)
-                    toast(tr("No longer following %s", fav.name))
+                    toast(tr("No longer following %s", teamName(fav.name)))
                     settings = settings.copy(i = settings.i.coerceAtMost(settingsRows(settings.cat).size - 1))
                 }
             }

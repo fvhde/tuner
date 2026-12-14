@@ -63,6 +63,7 @@ import com.perso.tuner.data.Channel
 import com.perso.tuner.data.FolderRef
 import com.perso.tuner.data.after
 import com.perso.tuner.data.at
+import com.perso.tuner.data.label
 import com.perso.tuner.text.plural
 import com.perso.tuner.text.tr
 import com.perso.tuner.text.trc
@@ -110,7 +111,7 @@ fun HomeScreen(app: AppState) {
                     Tx(app.matchTime(f), 46, 800, spacing = -.02f)
                     Crest(f.away, 128)
                 }
-                Tx("${f.home.name} – ${f.away.name}", 24, 800)
+                Tx("${f.home.label} – ${f.away.label}", 24, 800)
                 // The day, and the channel once one of the viewer's is known to show it.
                 val day = app.matchDay(f)
                 Tx(listOfNotNull(day, app.football.channels[f.id]?.firstOrNull()?.let { tr("on %s", it.name) }).joinToString(" · "), 16, color = text(.85f))
@@ -144,7 +145,7 @@ fun HomeScreen(app: AppState) {
             PillButton(tr("Open guide"), h.z == "hero" && h.i == 1, Icons.Grid, onTap = hero(1))
             // A followed club's match: the one being played, else its next.
             // (When the match is already shown large beside these buttons, its own button doesn't spell it out again: the long one ran over the crests.)
-            app.homeMatch()?.let { f -> PillButton(if (art?.match != null) tr("Match") else "${f.home.name} – ${f.away.name} · ${app.matchWhen(f)}", h.z == "hero" && h.i == 2, Icons.Football, onTap = hero(2)) }
+            app.homeMatch()?.let { f -> PillButton(if (art?.match != null) tr("Match") else "${f.home.label} – ${f.away.label} · ${app.matchWhen(f)}", h.z == "hero" && h.i == 2, Icons.Football, onTap = hero(2)) }
         }
     }
 

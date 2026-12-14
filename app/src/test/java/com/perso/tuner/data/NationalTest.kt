@@ -35,6 +35,23 @@ class NationalTest {
     }
 
     @Test
+    fun `in French a national team goes by its French name, and a club keeps its own`() {
+        Lang.choice = "fr"
+        assertEquals("Côte d'Ivoire", teamName("Ivory Coast"))
+        assertEquals("Centrafrique", teamName("Central African Republic"))
+        assertEquals("Maroc", teamName("Morocco"))
+        assertEquals("Bénin", teamName("Benin"))
+        assertEquals("Turquie", teamName("Türkiye"))
+        assertEquals("Angleterre", teamName("England"))
+        assertEquals("RD Congo", teamName("Congo DR"))
+        assertEquals("Burkina Faso", Team(2845, "Burkina Faso").label)
+        assertEquals("Paris Saint Germain", teamName("Paris Saint Germain"))
+        assertEquals("Monaco", teamName("Monaco"))
+        Lang.choice = "en"
+        assertEquals("Ivory Coast", teamName("Ivory Coast"))
+    }
+
+    @Test
     fun `a French listing is understood for a match the data service names in English`() {
         val listing = plain("Allemagne - Espagne")
         assertTrue(mentions(listing, "Germany"))

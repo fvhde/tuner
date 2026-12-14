@@ -1009,7 +1009,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
             // Its number is found by name in the league tables: they are read (five requests, kept a quarter of an hour), and the page asks again when they are in.
             val read = TABLE_COMPETITIONS.count { tables[it.first] != null }
             TABLE_COMPETITIONS.forEach { loadTable(it.first) }
-            clubError = if (read < TABLE_COMPETITIONS.size) tr("Looking for %s in the league tables…", fav.name) else tr("%s is in none of the leagues the scores service follows, so it has no page here.", fav.name)
+            clubError = if (read < TABLE_COMPETITIONS.size) tr("Looking for %s in the league tables…", teamName(fav.name)) else tr("%s is in none of the leagues the scores service follows, so it has no page here.", teamName(fav.name))
             return
         }
         // Found by name: kept with the club from now on.
@@ -1149,7 +1149,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
             if (fav.espn <= 0 && espnId(fav) <= 0) loadEspnTeams()
             val id = espnId(fav)
             if (id <= 0) {
-                clubError = if (espnTeams.isEmpty()) tr("Can't reach ESPN") else tr("%s isn't in ESPN's list of national teams, so it has no page here.", fav.name)
+                clubError = if (espnTeams.isEmpty()) tr("Can't reach ESPN") else tr("%s isn't in ESPN's list of national teams, so it has no page here.", teamName(fav.name))
                 return@launch
             }
             if (fav.espn != id) keepFavourites(favourites.map { if (it == fav) it.copy(espn = id) else it })

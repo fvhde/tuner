@@ -368,6 +368,10 @@ comes from one list of all national teams (`fifa.friendly/teams`, kept a month).
 by ISO code whichever way they are spelt (`countryOf`): "Turkey" at API-Football, "Türkiye" at ESPN,
 "Turquie" in a French listing; and a match is found in a French guide or listing under its French names
 ("Allemagne - Espagne"). A country's name must be whole: "Niger" is not the start of "Nigeria".
+In French the screens show a national team under its French name ("Côte d'Ivoire", "Maroc"; `teamName`
+and `Team.label`, with the press's own names in `FRENCH_SHOWN`: "RD Congo", "Centrafrique"); the
+services' names are kept for everything else. A group table puts the group's letter on each group's
+first line and on the top line in view, so a group whose start has scrolled off still says which it is.
 ESPN's feed is not a documented service: if it changes, the national tables and pages go blank and
 everything else carries on.
 
