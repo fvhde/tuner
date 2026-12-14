@@ -135,6 +135,11 @@ class Prefs(private val context: Context) {
         get() = sp.getBoolean("miniWindow", true)
         set(v) = sp.edit().putBoolean("miniWindow", v).apply()
 
+    /** Its size: 0 small, 1 medium, 2 large. */
+    var miniSize: Int
+        get() = sp.getInt("miniSize", 1)
+        set(v) = sp.edit().putInt("miniSize", v).apply()
+
     /** Refresh channels, movies and series once a day without being asked. */
     var autoUpdate: Boolean
         get() = sp.getBoolean("autoUpdate", true)

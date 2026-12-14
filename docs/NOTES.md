@@ -274,7 +274,8 @@ then every few seconds, for as long as it takes.
   what slides in over that corner (the match panel, a match's menu: `miniAside`). It has the sound once
   the channel has been watched full screen (Back from it goes by Home, which is silent); a channel that
   only started by itself at launch stays silent there. A film or an episode ends it: one connection.
-  Settings › Playback turns it off.
+  Settings › Playback turns it off and sizes it (small, medium, large: `miniWidth`, a little smaller in
+  the bottom corners, where there is less room; large covers a little more of the screens' corners).
 - **Playback info** (the last button of the bar, then Playback info): format, decoder and whether it
   is the TV's chip or software, megabits arriving, buffer, dropped frames, the screen's rate. It stays
   up from channel to channel, so it is a plain pane rather than glass, which would keep reading the

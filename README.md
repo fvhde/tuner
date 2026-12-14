@@ -24,7 +24,7 @@ Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from 
 - Voices out of step with lips? The last button of the playback bar moves the sound, and shows what is playing and how.
 - The same button reshapes a picture that comes too thin, too wide or with black bars, and has a night sound that lifts voices and holds loud passages down.
 - Close to live (Settings › Playback): live TV catches up with what the provider is sending, to within a few seconds, so the neighbours don't cheer first.
-- Leave the picture for Football, films, series, search or settings and the channel goes on in a small window in a corner. OK on it at the end of the top bar (or ▶‖) brings it back full screen.
+- Leave the picture for Football, films, series, search or settings and the channel goes on in a small window in a corner. OK on it at the end of the top bar (or ▶‖) brings it back full screen. Settings › Playback sizes it or turns it off.
 
 **Movies and series**
 - Browse by poster, pick up where you stopped.

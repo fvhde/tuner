@@ -166,9 +166,15 @@ fun PillButton(label: String, focused: Boolean, icon: ImageVector? = null, idle:
 /** Where the small window sits: at the end of the top bar where there is one, else in a corner the screen leaves free. */
 enum class MiniSpot { Bar, TopEnd, BottomEnd, BottomStart }
 
-/** The small window's width on the screens with a top bar, and in the bottom corners (where there is less room). */
-const val MINI_W = 208
-const val MINI_SMALL_W = 176
+/** The small window's widths, small, medium and large (Settings › Playback): on the screens with a top bar, and in the bottom corners, where there is less room. */
+private val MINI_WIDTHS = intArrayOf(176, 208, 256)
+private val MINI_LOW_WIDTHS = intArrayOf(152, 176, 208)
+
+/** The small window's width where it is now, in the size chosen. */
+fun miniWidth(app: AppState, spot: MiniSpot = app.miniSpot()): Int {
+    val size = app.miniSize.coerceIn(0, 2)
+    return if (spot == MiniSpot.BottomEnd || spot == MiniSpot.BottomStart) MINI_LOW_WIDTHS[size] else MINI_WIDTHS[size]
+}
 /** The frame around the picture: a thin rim, white while the window has the focus. */
 const val MINI_RIM = 5
 
@@ -180,7 +186,7 @@ const val MINI_RIM = 5
 @Composable
 fun MiniPicture(app: AppState) {
     val spot = app.miniSpot()
-    val w = if (spot == MiniSpot.BottomEnd || spot == MiniSpot.BottomStart) MINI_SMALL_W else MINI_W
+    val w = miniWidth(app, spot)
     val h = w * 9 / 16
     val focused = app.miniFocused()
     val (align, pad) = when (spot) {
@@ -244,7 +250,7 @@ fun TopNav(app: AppState, navFocus: Int) {
             }
             if (app.showClock) Box(Modifier.height(48.dp).panel(999).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) { Tx(formatTime(app.now), 20, 800) }
             // The small window takes the end of the bar (see MiniPicture), as its last entry.
-            if (app.miniWindow && app.miniSpot() == MiniSpot.Bar) Spacer(Modifier.width((MINI_W + 2 * MINI_RIM).dp))
+            if (app.miniWindow && app.miniSpot() == MiniSpot.Bar) Spacer(Modifier.width((miniWidth(app) + 2 * MINI_RIM).dp))
         }
     }
 }

@@ -320,6 +320,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
 
     /** Settings › Playback: live TV goes on in a small window on the screens that used to stop it (see [miniWindow]). */
     var miniOn by mutableStateOf(true)
+
+    /** And its size: 0 small, 1 medium, 2 large (see [miniWidth]). */
+    var miniSize by mutableStateOf(1)
         private set
     var glass by mutableStateOf(true)
         private set
@@ -477,6 +480,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             Lang.choice = repo.prefs.language
             showClock = repo.prefs.showClock
             miniOn = repo.prefs.miniWindow
+            miniSize = repo.prefs.miniSize
             motion = repo.prefs.motion
             glass = repo.prefs.glass
             glassClear = repo.prefs.glassClear
@@ -2142,6 +2146,10 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                     // Turned off from Settings, which is one of the window's screens: the channel stops as it would have.
                     if (!miniOn && play.vod == null) closePicture()
                 },
+                // Seen at once: Settings is one of the window's screens.
+                SetRow(tr("Small picture size"), tr("Large covers a little more of the screens' corners."), "value", listOf(trc("size", "Small"), trc("size", "Medium"), trc("size", "Large"))[miniSize.coerceIn(0, 2)]) {
+                    miniSize = (miniSize + 1) % 3; repo.prefs.miniSize = miniSize
+                }.takeIf { miniOn },
                 SetRow(tr("Stream format"), tr("MPEG-TS works with most providers. Try HLS if channels stutter or don't open."), "value", if (liveFormat == "ts") "MPEG-TS" else "HLS") {
                     liveFormat = otherFormat; repo.prefs.liveFormat = liveFormat
                 }.takeIf { hasAltFormat },
