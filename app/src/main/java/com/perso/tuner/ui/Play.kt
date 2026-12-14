@@ -291,6 +291,7 @@ private fun LiveOsd(app: AppState, c: Channel, status: PlayStatus) {
     val next = now?.let { progs.after(it) }
     val quality = app.player.videoHeight.let { h -> if (h >= 2000) "4K" else if (h >= 1000) "FHD" else if (h >= 700) "HD" else if (h > 0) "SD" else null }
     val match = app.watchedFixture()
+    val again = match != null && match.id == app.rerun()?.id
     OsdCard(
         app = app,
         leading = { Tint(true) { Logo(c.logo, c.name, 60, 14, focused = true, textSize = 18) } },
@@ -309,7 +310,8 @@ private fun LiveOsd(app: AppState, c: Channel, status: PlayStatus) {
         badge = tr("LIVE"), badgeColor = T.Live,
         hint = "",
         // The match on this channel: score, clock and the figures people look for first, without leaving the picture.
-        extra = match?.let { { MatchStrip(app, it) } },
+        // A match shown again: the two sides only, its score is for the panel.
+        extra = match?.let { if (again) { { RerunStrip(it) } } else { { MatchStrip(app, it) } } },
     )
 }
 

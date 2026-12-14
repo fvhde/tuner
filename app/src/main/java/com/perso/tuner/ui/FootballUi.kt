@@ -765,6 +765,28 @@ fun MatchStrip(app: AppState, listed: Fixture) {
     }
 }
 
+/**
+ * The playback bar's line for a past match a channel is showing again: the two sides and when it was played,
+ * without the score or the figures (whoever watches a rerun may not know how it ended). Match has them all.
+ */
+@Composable
+fun RerunStrip(f: Fixture) {
+    Row(
+        Modifier.fillMaxWidth().round(16, white(.08f)).padding(horizontal = 16.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Crest(f.home, 26)
+            Tx(f.home.label, 17, 800, modifier = Modifier.weight(1f, fill = false))
+            Tx("–", 20, 800)
+            Tx(f.away.label, 17, 800, modifier = Modifier.weight(1f, fill = false))
+            Crest(f.away, 26)
+            LiveBadge(tr("RERUN"), white(.22f))
+        }
+        Tx(tr("Played %s · score and figures under Match", formatDay(f.kickoff)), 15, color = text(.75f))
+    }
+}
+
 // ------------------------------------------------------------------ the match panel
 
 private data class LineupRow(val home: String, val away: String, val head: Boolean = false)

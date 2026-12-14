@@ -55,6 +55,7 @@ internal val FR_FOOTBALL: Map<String, String> = mapOf(
     "POSSESSION" to "POSSESSION", "SHOTS" to "TIRS", "ON TARGET" to "CADRÉS", "XG" to "XG", "CORNERS" to "CORNERS",
     "Score only until %s" to "Score seul jusqu'à %s", "Figures on their way · Match for everything" to "Stats à venir · Match pour tout voir",
     "Line-ups and form under Match" to "Compositions et forme dans Match",
+    "RERUN" to "REDIFFUSION", "Played %s · score and figures under Match" to "Joué %s · score et statistiques dans Match",
     // The match panel: what it says while there is nothing to show.
     "Loading the match…" to "Chargement du match…",
     "Only the score is known for now: today's free calls to API-Football are used up, and the score comes from football-data.org. Line-ups, events and statistics are back at %s." to

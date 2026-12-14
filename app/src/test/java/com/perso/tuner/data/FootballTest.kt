@@ -429,4 +429,20 @@ class FootballTest {
         // Football named far down a news programme's text doesn't make it a match.
         assertFalse(looksLikeFootball("Journal de 20h", "Les titres de l'actualité. ".repeat(6) + "Football : le PSG s'impose."))
     }
+
+    @Test
+    fun `a match shown again the next day is known by the guide, highlights and the live broadcast are not`() {
+        val kickoff = 1_000_000_000_000L
+        val team = { name: String -> Team(1, name) }
+        val played = Fixture(1, 39, "Premier League", null, kickoff, "FT", null, team("Arsenal"), team("Bournemouth"), 4, 1)
+        fun prog(startMin: Int, endMin: Int, title: String) = Prog(kickoff + startMin * 60_000L, kickoff + endMin * 60_000L, title, null)
+        assertTrue(showsAgain(prog(14 * 60, 16 * 60, "Football : Premier League - Arsenal / Bournemouth"), played))
+        assertTrue(showsAgain(prog(3 * 60, 5 * 60, "Rediffusion : Arsenal - Bournemouth"), played))
+        // The live broadcast is not a rerun, nor a magazine's few minutes of the match.
+        assertFalse(showsAgain(prog(-10, 110, "Arsenal / Bournemouth"), played))
+        assertFalse(showsAgain(prog(14 * 60, 14 * 60 + 26, "Le résumé : Arsenal - Bournemouth"), played))
+        // A rerun names both clubs, and a match called off has none.
+        assertFalse(showsAgain(prog(14 * 60, 16 * 60, "Football : Premier League - Arsenal / Chelsea"), played))
+        assertFalse(showsAgain(prog(14 * 60, 16 * 60, "Arsenal / Bournemouth"), played.copy(status = "PST")))
+    }
 }

@@ -624,6 +624,18 @@ fun broadcasts(p: Prog, f: Fixture): Boolean {
     return mentions(text, f.home.name) && mentions(text, f.away.name)
 }
 
+/**
+ * True when [p] shows [f] again after the event: a programme of an hour or more (the whole match, not a
+ * few minutes of highlights) that begins once the match is over and names both clubs. Canal+ and beIN
+ * show the night's big match again the next day.
+ */
+fun showsAgain(p: Prog, f: Fixture): Boolean {
+    if (f.settled && !f.finished) return false // postponed, called off: nothing to show again
+    if (p.start < f.kickoff + 105 * 60_000L || p.end - p.start < 60 * 60_000L) return false
+    val text = plain(p.title + " " + p.desc.orEmpty())
+    return mentions(text, f.home.name) && mentions(text, f.away.name)
+}
+
 /** Which of several versions of one channel to tune to: Full HD, then HD, the plain one, 4K (heavy), SD. Backups last of their kind. */
 fun quality(name: String): Int {
     val t = tokens(name)
@@ -1744,6 +1756,20 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
     fun fixtureOn(ch: Channel, now: Long): Fixture? {
         val ids = byChannel[ch.key] ?: ch.epgId?.let { byGuideId[it] } ?: return null
         return fixtures.firstOrNull { it.id in ids && now in it.kickoff - 20 * MINUTE..it.kickoff + 150 * MINUTE }
+    }
+
+    private var againFor: Pair<Prog, List<Fixture>>? = null
+    private var againIs: Fixture? = null
+
+    /**
+     * The past match the programme [p] is showing again (see [showsAgain]): one of the hub's own, last night's
+     * or today's. The player asks on every redraw, so the answer is kept until the programme or the list changes.
+     */
+    fun shownAgain(p: Prog?): Fixture? {
+        if (p == null) return null
+        val list = fixtures
+        againFor?.let { (prog, of) -> if (prog == p && of === list) return againIs }
+        return list.lastOrNull { showsAgain(p, it) }.also { againFor = p to list; againIs = it }
     }
 
     fun fixture(id: Int): Fixture? = fixtures.firstOrNull { it.id == id } ?: real(id).takeIf { it != id }?.let { r -> fixtures.firstOrNull { it.id == r } }

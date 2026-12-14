@@ -842,11 +842,18 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         return true
     }
 
-    /** The followed match on the channel being watched (found by Tuner, or chosen by the viewer from here), if any. */
+    /** The followed match on the channel being watched (found by Tuner, chosen by the viewer from here, or a past one shown again), if any. */
     fun watchedFixture(): Fixture? {
         if (play.vod != null) return null
         val c = channel(play.ch) ?: return null
-        return football.fixtureOn(c, now) ?: pinned?.takeIf { it.first == c.key }?.let { football.fixture(it.second) }
+        return football.fixtureOn(c, now) ?: pinned?.takeIf { it.first == c.key }?.let { football.fixture(it.second) } ?: rerun()
+    }
+
+    /** A past match this channel is showing again, by its guide (Canal+ the day after); the player treats it as the match on the channel, its score kept out of sight. */
+    fun rerun(): Fixture? {
+        if (play.vod != null || !football.hasKey) return null
+        val c = channel(play.ch) ?: return null
+        return football.shownAgain(epg.cache[c.key]?.at(now))
     }
 
     /**
