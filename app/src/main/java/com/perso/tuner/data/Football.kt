@@ -525,6 +525,20 @@ private val NOT_WORD = Regex("[^a-z0-9]+")
 fun plain(text: String): String =
     NOT_WORD.replace(MARKS.replace(Normalizer.normalize(text, Normalizer.Form.NFD), "").lowercase(), " ").trim()
 
+/** The sport and its competitions, as a guide names them in a football broadcast's title or the start of its text. */
+private val FOOTBALL_WORDS = Regex(
+    """\b(football|soccer|ligue [12]|premier league|laliga|liga|serie a|bundesliga|eredivisie|champions league|ligue des champions|""" +
+        """europa league|ligue europa|conference league|coupe de france|coupe du monde|world cup|ligue des nations|nations league|uefa|fifa)\b""",
+)
+
+/**
+ * True when a guide's programme is a football broadcast by its own words ("Football : Serie A", "Ligue 1
+ * McDonald's"), for a channel Tuner hasn't matched to a fixture. Only the title and the start of the text are
+ * read: a news programme can mention football further down.
+ */
+fun looksLikeFootball(title: String, desc: String?): Boolean =
+    FOOTBALL_WORDS.containsMatchIn(plain(title + " " + desc.orEmpty().take(120)))
+
 /**
  * How guides (French ones above all) write the clubs the data provider names differently.
  * Key: the provider's name once [plain]; value: what to look for, separated by "|".

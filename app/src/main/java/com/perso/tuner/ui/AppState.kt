@@ -26,6 +26,8 @@ import com.perso.tuner.data.Repo
 import com.perso.tuner.data.UpdateState
 import com.perso.tuner.data.Updater
 import com.perso.tuner.data.normalizeServer
+import com.perso.tuner.data.at
+import com.perso.tuner.data.looksLikeFootball
 import com.perso.tuner.data.label
 import com.perso.tuner.data.teamName
 import com.perso.tuner.player.PlayStatus
@@ -687,7 +689,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         OsdButton(Icons.Prev, "", "prev"),
         OsdButton(if (player.paused) Icons.Play else Icons.Pause, "", "pause"),
         OsdButton(Icons.Next, "", "next"),
-        // Whenever a followed match is being played, on this channel or not.
+        // Only while this channel is showing football (see matchOnOffer).
         OsdButton(Icons.Football, tr("Match"), "match").takeIf { matchOnOffer() != null },
         OsdButton(Icons.Clock, tr("Recent"), "recent"),
         OsdButton(Icons.List, tr("Channels"), "sw"),
@@ -847,10 +849,20 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         return football.fixtureOn(c, now) ?: pinned?.takeIf { it.first == c.key }?.let { football.fixture(it.second) }
     }
 
-    /** The match the "Match" button opens: the one on this channel, else one being played right now. */
-    private fun matchOnOffer(): Fixture? =
-        if (play.vod != null || !football.hasKey) null
-        else watchedFixture() ?: football.fixtures.filter { football.inPlay(it, now) }.let { on -> on.firstOrNull { it.live } ?: on.firstOrNull() }
+    /**
+     * The match the "Match" button and ▶ open, and that lets ▼ bring the other scores: only while this
+     * channel is showing football. That is the match Tuner knows to be on it; or, where the guide says the
+     * programme is football but Tuner couldn't tell which match, one being played now, to pick from.
+     * On any other programme the player has nothing of football's.
+     */
+    private fun matchOnOffer(): Fixture? {
+        if (play.vod != null || !football.hasKey) return null
+        watchedFixture()?.let { return it }
+        val c = channel(play.ch) ?: return null
+        val on = epg.cache[c.key]?.at(now) ?: return null
+        if (!looksLikeFootball(on.title, on.desc)) return null
+        return football.fixtures.filter { football.inPlay(it, now) }.let { played -> played.firstOrNull { it.live } ?: played.firstOrNull() }
+    }
 
     /** Where the focus starts in the playback bar: on "Match" when this channel is showing one, else on pause. */
     private fun homeButton(): Int =
@@ -1060,11 +1072,11 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             else -> Unit
         }
         if (!p.osd) {
-            // Straight from the picture: ◀ pulls out the channels watched last, ▶ the match being played.
+            // Straight from the picture: ◀ pulls out the channels watched last, ▶ the match on this channel.
             if (k == Key.Left) { openSwitcher(recent = true); return true }
             if (k == Key.Right) matchOnOffer()?.let { openMatch(it.id, head = watchedFixture() == null); return true }
-            // ▼ has no bar to put away: while other matches are being played, it brings their scores up instead.
-            if (k == Key.Down) { if (football.hasKey && otherScores().any { football.inPlay(it, now) || it.live }) openScores(); return true }
+            // ▼ has no bar to put away: on a match, while others are being played, it brings their scores up instead.
+            if (k == Key.Down) { if (matchOnOffer() != null && otherScores().any { football.inPlay(it, now) || it.live }) openScores(); return true }
             // ▲ or OK brings the bar up.
             play = play.copy(osd = true, btn = homeButton()); armOsd()
             return true

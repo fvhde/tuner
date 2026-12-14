@@ -284,10 +284,12 @@ Getting to a match's figures while watching it:
 - The playback bar itself carries a line with the score, the clock, possession, shots, shots on
   target, expected goals and corners, and opens with the focus on *Match*: OK, OK is the full panel.
 - ▶ pressed on the bare picture (bar hidden) opens the panel directly.
-- *Match* is offered whenever a followed match is being played, even on a channel Tuner didn't
-  recognise as showing it. The panel then opens with the focus on the match itself: ◀ ▶ go through the
-  other matches (▲ from the top of any tab gets there too), and the one chosen is followed from that
-  channel until you leave it.
+- *Match*, ▶ and ▼ are there only while the channel is showing football (`AppState.matchOnOffer`):
+  on any other programme the player has nothing of football's. That is a match Tuner knows to be on
+  the channel; or a programme the guide calls football by its own words ("Football : Serie A",
+  `looksLikeFootball`) on a channel Tuner couldn't match, while a followed match is being played. The
+  panel then opens with the focus on the match itself: ◀ ▶ go through the other matches (▲ from the
+  top of any tab gets there too), and the one chosen is followed from that channel until you leave it.
 - In the Football screen, OK on a match goes to its first channel. ▶ steps into the match's own menu
   on the right: every channel showing it (▲ ▼ to pick the second, third… version, OK to watch), then
   *Line-ups, events and stats*, which opens the same panel (▶ again, or holding OK, opens it directly).
@@ -375,8 +377,8 @@ first line and on the top line in view, so a group whose start has scrolled off 
 ESPN's feed is not a documented service: if it changes, the national tables and pages go blank and
 everything else carries on.
 
-The other matches' scores can be called over the picture: ▼ while some are being played, or the
-last button of the playback bar at any time (`AppState.otherScores`, `ScoresStrip` in `ui/Play.kt`).
+The other matches' scores can be called over the picture: ▼ on a match while others are being
+played, or *Other scores* in the menu of the playback bar's last button, on any channel (`AppState.otherScores`, `ScoresStrip` in `ui/Play.kt`).
 It is the hub's list seen from the player and is kept current the same way, at no extra cost.
 
 ### Spending the 100 calls

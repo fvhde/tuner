@@ -417,4 +417,16 @@ class FootballTest {
         // Seen for real: a documentary on the Moulin Rouge, on air at kick-off, naming Toulouse(-Lautrec) and Paris.
         assertFalse(broadcasts(prog(15, 45, "Paläste der Nacht: Moulin Rouge Paris - Toulouse-Lautrec"), f))
     }
+
+    @Test
+    fun `a programme is told to be football by its guide's own words`() {
+        assertTrue(looksLikeFootball("Football : Serie A", null))
+        assertTrue(looksLikeFootball("Ligue 1 McDonald's", "Lyon - Nantes"))
+        assertTrue(looksLikeFootball("Direct", "Football. Liga, 16e journée."))
+        assertTrue(looksLikeFootball("Ligue des champions", null))
+        assertFalse(looksLikeFootball("Ça commence aujourd'hui", "Faustine Bollaert accueille des témoins."))
+        assertFalse(looksLikeFootball("Rugby : Top 14", "Toulouse - Racing 92"))
+        // Football named far down a news programme's text doesn't make it a match.
+        assertFalse(looksLikeFootball("Journal de 20h", "Les titres de l'actualité. ".repeat(6) + "Football : le PSG s'impose."))
+    }
 }
