@@ -356,7 +356,11 @@ from the scores service, which numbers clubs its own way, so a club picked there
 short and full names (`FavouriteTeam.name` and `alias`) and recognised by name until a match listed
 by both services ties it to API-Football's number (`Football.learn`). Home's "next match" looks at
 the days in hand first, then at the scores service's next ten days (`Football.lookAhead`: one
-request every six hours at most, kept on disk, only while a club is followed).
+request every six hours at most, kept on disk, only while a club is followed). Home asks for it
+several times on every redraw, and finding it compares names: `nextOurs` keeps its answer until the
+lists, the clubs or the minute change, drops what isn't to come before comparing any name, and each
+name's words are worked out once (`clubWords`). Comparing names first, in 0.8.0, made every move of
+the focus on Home cost a tenth of a second on a TV stick.
 
 The Matches tab comes in two layouts (Settings › Football › Matches shown as). **Cards**, an
 experiment the owner asked for after a sports hub he liked: a line for the followed clubs' next

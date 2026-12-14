@@ -429,7 +429,14 @@ fun parseScoreLines(root: JsonObject): List<ScoreLine> = root.arr("matches").map
 
 private val CLUB_FILLER = setOf("fc", "cf", "ac", "as", "sc", "ss", "rc", "ssc", "afc", "cd", "ca", "sv", "club", "de", "calcio", "1", "04", "05", "07")
 
-private fun clubWords(name: String): Set<String> = plain(name).split(' ').filterTo(HashSet()) { it.isNotBlank() && it !in CLUB_FILLER }
+/** Each name's words, once worked out: the same few hundred club names are compared over and over (Home's next match, the guide's scan). */
+private val CLUB_WORDS = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+
+private fun clubWords(name: String): Set<String> {
+    CLUB_WORDS[name]?.let { return it }
+    if (CLUB_WORDS.size > 4000) CLUB_WORDS.clear()
+    return plain(name).split(' ').filterTo(HashSet()) { it.isNotBlank() && it !in CLUB_FILLER }.also { CLUB_WORDS[name] = it }
+}
 
 /** How much two spellings of a club have in common: the words they share, plus the usual aliases. */
 private fun likeness(a: String, b: String): Int =
@@ -1220,14 +1227,33 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
      * ahead as either service has listed (a match the scores service alone knows of has a negative number).
      */
     fun nextOurs(now: Long): Fixture? {
-        if (favourites.isEmpty()) return null
-        val known = fixtures.filter { ours(it) && !it.settled && now < it.kickoff + 200 * MINUTE }
+        val favs = favourites
+        if (favs.isEmpty()) return null
+        // Home asks several times for every redraw (its colours, its picture, its button), and the answer
+        // costs hundreds of name comparisons: it is kept until the lists, the clubs or the minute change.
+        val minute = now / MINUTE
+        val list = fixtures
+        val more = ahead
+        val national = aheadNational
+        oursMemo?.let { m -> if (m.favs === favs && m.fixtures === list && m.lines === lines && m.ahead === more && m.national === national && m.minute == minute) return m.result }
+        return findOurs(now, list, more, national).also { oursMemo = OursMemo(favs, list, lines, more, national, minute, it) }
+    }
+
+    private class OursMemo(
+        val favs: List<FavouriteTeam>, val fixtures: List<Fixture>, val lines: List<ScoreLine>, val ahead: List<ScoreLine>, val national: List<ScoreLine>,
+        val minute: Long, val result: Fixture?,
+    )
+    private var oursMemo: OursMemo? = null
+
+    private fun findOurs(now: Long, list: List<Fixture>, more: List<ScoreLine>, nationalLines: List<ScoreLine>): Fixture? {
+        val known = list.filter { !it.settled && now < it.kickoff + 200 * MINUTE && ours(it) }
         known.filter { inPlay(it, now) }.minByOrNull { it.kickoff }?.let { return it }
         known.minByOrNull { it.kickoff }?.let { return it }
         val followed = favourites.filter { it.national && it.espn > 0 }.mapTo(HashSet()) { it.espn }
-        val national = aheadNational.asSequence().filter { it.homeId in followed || it.awayId in followed }
-        return (lines.asSequence() + ahead.asSequence()).filter { oursLine(it) }.plus(national)
-            .filter { it.status == "NS" && it.kickoff > now }.minByOrNull { it.kickoff }?.let(::fixtureOf)
+        val national = nationalLines.asSequence().filter { it.status == "NS" && it.kickoff > now && (it.homeId in followed || it.awayId in followed) }
+        // The cheap test first: most of the lines are results, which no name comparison need be spent on.
+        return (lines.asSequence() + more.asSequence()).filter { it.status == "NS" && it.kickoff > now && oursLine(it) }.plus(national)
+            .minByOrNull { it.kickoff }?.let(::fixtureOf)
     }
 
     private fun utcDay(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
