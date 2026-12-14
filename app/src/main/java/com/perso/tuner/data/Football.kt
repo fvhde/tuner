@@ -1755,8 +1755,11 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
     /** The match on [ch] around [now], if it is one of the fixtures we follow. */
     fun fixtureOn(ch: Channel, now: Long): Fixture? {
         val ids = byChannel[ch.key] ?: ch.epgId?.let { byGuideId[it] } ?: return null
-        return fixtures.firstOrNull { it.id in ids && now in it.kickoff - 20 * MINUTE..it.kickoff + 150 * MINUTE }
+        return fixtures.firstOrNull { it.id in ids && onAir(it, now) }
     }
+
+    /** From a little before kick-off to the end of a long evening's broadcast: when a channel can be showing [f] live. */
+    fun onAir(f: Fixture, now: Long): Boolean = now in f.kickoff - 20 * MINUTE..f.kickoff + 150 * MINUTE
 
     private var againFor: Pair<Prog, List<Fixture>>? = null
     private var againIs: Fixture? = null

@@ -846,7 +846,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     fun watchedFixture(): Fixture? {
         if (play.vod != null) return null
         val c = channel(play.ch) ?: return null
-        return football.fixtureOn(c, now) ?: pinned?.takeIf { it.first == c.key }?.let { football.fixture(it.second) } ?: rerun()
+        // A match chosen from here holds only while it can be on air: once over, the channel has moved on to something else.
+        val chosen = pinned?.takeIf { it.first == c.key }?.let { football.fixture(it.second) }?.takeIf { football.onAir(it, now) }
+        return football.fixtureOn(c, now) ?: chosen ?: rerun()
     }
 
     /** A past match this channel is showing again, by its guide (Canal+ the day after); the player treats it as the match on the channel, its score kept out of sight. */
@@ -1822,11 +1824,14 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         matchDemand()
     }
 
-    /** Chosen from a channel Tuner didn't recognise as showing a match: that match is the one followed from there. */
+    /**
+     * Chosen from a channel Tuner didn't recognise as showing a match: that match is the one followed from there.
+     * Not a match shown again, which the guide gives and takes away with its programme.
+     */
     private fun pinMatch(id: Int) {
         if (screen != Screen.Play || play.vod != null) return
         val c = channel(play.ch) ?: return
-        if (football.fixtureOn(c, now) == null) pinned = c.key to id
+        if (football.fixtureOn(c, now) == null && rerun() == null) pinned = c.key to id
     }
 
     /**

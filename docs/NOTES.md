@@ -289,13 +289,15 @@ Getting to a match's figures while watching it:
   the channel; or a programme the guide calls football by its own words ("Football : Serie A",
   `looksLikeFootball`) on a channel Tuner couldn't match, while a followed match is being played. The
   panel then opens with the focus on the match itself: ◀ ▶ go through the other matches (▲ from the
-  top of any tab gets there too), and the one chosen is followed from that channel until you leave it.
+  top of any tab gets there too), and the one chosen is followed from that channel until you leave it or its time on air is over
+  (`Football.onAir`).
 - A channel showing a past match again (Canal+ or beIN the day after) is known by its guide
   (`showsAgain`, `Football.shownAgain`): a programme of an hour or more, begun once the match is over,
   naming both clubs; only the hub's own matches (last night's, today's) can be recognised. It counts as
   the match on the channel (*Match*, ▶, ▼), but the bar's line shows the two sides and "Rerun" without
   the score or the figures (`RerunStrip`): whoever watches a rerun may not know how it ended. The bar
-  asks for nothing; opening *Match* reads a finished match once, and it is kept on disk.
+  asks for nothing; opening *Match* reads a finished match once, and it is kept on disk. Opening it doesn't tie the match
+  to the channel: when the programme ends, so does the match.
 - In the Football screen, OK on a match goes to its first channel. ▶ steps into the match's own menu
   on the right: every channel showing it (▲ ▼ to pick the second, third… version, OK to watch), then
   *Line-ups, events and stats*, which opens the same panel (▶ again, or holding OK, opens it directly).
