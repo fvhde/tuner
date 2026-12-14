@@ -6,7 +6,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +58,20 @@ fun Modifier.thumb(hue: Float): Modifier = drawBehind {
     drawRect(Brush.radialGradient(listOf(oklch(.60f, .13f, hue), Color.Transparent), Offset(size.width * .4f, size.height * .35f), maxOf(size.width, size.height) * .7f))
 }
 
+/**
+ * A picture cropped to fill its box, over the [thumb] stand-in until it has loaded. Once it has, the stand-in is
+ * no longer painted: hidden under the picture, its two gradients were still painted on every frame, which across
+ * a screen of posters came to nearly two screens' worth of painting that a TV's graphics chip did for nothing.
+ */
+@Composable
+fun Cover(url: String?, hue: Float, modifier: Modifier = Modifier, alignment: Alignment = Alignment.Center, content: @Composable BoxScope.() -> Unit = {}) {
+    var loaded by remember(url) { mutableStateOf(false) }
+    Box(modifier.then(if (loaded) Modifier else Modifier.thumb(hue))) {
+        if (!url.isNullOrBlank()) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = alignment, onSuccess = { loaded = true })
+        content()
+    }
+}
+
 /** White outline a few pixels outside the item: the focus mark for anything that is a picture. */
 fun Modifier.focusRing(fraction: Float, radius: Int, gap: Int = 4, accent: State<Color>? = null): Modifier = if (fraction <= 0f) this else drawBehind {
     val g = gap.dp.toPx()
@@ -81,8 +97,7 @@ fun Poster(name: String, url: String?, focused: Boolean, width: Int, height: Int
             .graphicsLayer { val s = 1f + .06f * f; scaleX = s; scaleY = s }
             .size(width.dp, height.dp).then(if (onTap != null) Modifier.tap(onTap) else Modifier).focusRing(f, radius, accent = accent),
     ) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(radius.dp)).thumb(hueOf(name))) {
-            if (!url.isNullOrBlank()) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Cover(url, hueOf(name), Modifier.fillMaxSize().clip(RoundedCornerShape(radius.dp))) {
             Box(
                 Modifier.fillMaxWidth().align(Alignment.BottomStart)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, T.Base.copy(alpha = .92f))))
@@ -124,14 +139,18 @@ fun BrowseScreen(app: AppState, isMovies: Boolean) {
     val density = LocalDensity.current.density
     SideEffect { vod.cols = cols }
 
+    // What the rows below are built from is read here, as plain values: a lambda that held the whole state
+    // was a new lambda at every key, and every poster on screen was built again for it (only two change).
+    val tree = st.tree
+    val gridFocus = if (st.z == "grid" && app.dock == null) st.i else -1
     Row(Modifier.fillMaxSize().padding(start = 20.dp, top = 20.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.width(280.dp).fillMaxHeight().panel().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             SlidingList(
-                shelves.size, st.tree, TREE_ROWS, 38, lead = TREE_ROWS / 2 - 1, cursor = st.z == "tree" && app.dock == null, cursorRadius = 12,
+                shelves.size, tree, TREE_ROWS, 38, lead = TREE_ROWS / 2 - 1, cursor = st.z == "tree" && app.dock == null, cursorRadius = 12,
                 onTap = { vod.tapShelf(isMovies, it) }, onDrag = { vod.aimShelf(isMovies, it) },
             ) { i, focused ->
                 val line = shelves[i]
-                if (line.head) TreeHead(line.name) else TreeRow(line.icon, line.name, line.count?.toString().orEmpty(), selected = i == st.tree, focused = focused)
+                if (line.head) TreeHead(line.name) else TreeRow(line.icon, line.name, line.count?.toString().orEmpty(), selected = i == tree, focused = focused)
             }
         }
         // 168 wide and 18 apart, inside the 16 the list leaves around itself for the focus ring.
@@ -158,7 +177,8 @@ fun BrowseScreen(app: AppState, isMovies: Boolean) {
                     Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         for (i in r * cols until minOf(items.size, (r + 1) * cols)) {
                             val it = items[i]
-                            Poster(it.name, it.poster, st.z == "grid" && st.i == i && app.dock == null, 168, 252, onTap = { app.touch(st.z == "grid" && st.i == i) { vod.aimPoster(isMovies, i) } })
+                            // The state is read when the poster is tapped, not when it is built: the lambda stays the same and the poster is skipped.
+                            Poster(it.name, it.poster, gridFocus == i, 168, 252, onTap = { app.touch(vod.state(isMovies).let { s -> s.z == "grid" && s.i == i }) { vod.aimPoster(isMovies, i) } })
                         }
                     }
                 }
@@ -192,8 +212,7 @@ private fun Backdrop(app: AppState, url: String?, seed: String, scrim: Brush) {
         if (glass != null && glass.on && !url.isNullOrBlank()) Glass.still(context, url, glass.radius, glass.clear)?.let { glass.show(owner, it, 300) }
     }
     DisposableEffect(Unit) { onDispose { glass?.clear(owner) } }
-    Box(Modifier.fillMaxSize().bleed().thumb(hueOf(seed))) {
-        if (!url.isNullOrBlank()) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+    Cover(url, hueOf(seed), Modifier.fillMaxSize().bleed(), Alignment.TopCenter) {
         Box(Modifier.fillMaxSize().background(scrim))
     }
 }
@@ -359,8 +378,7 @@ fun SeriesDetailScreen(app: AppState) {
                             Modifier.fillMaxWidth().round(16, if (d.e == j && d.z != "eps") white(.08f) else Color.Transparent).padding(9.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.size(128.dp, 72.dp).clip(RoundedCornerShape(10.dp)).thumb((hueOf(s.name) + j * 37) % 360)) {
-                                if (!e.image.isNullOrBlank()) AsyncImage(e.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            Cover(e.image, (hueOf(s.name) + j * 37) % 360, Modifier.size(128.dp, 72.dp).clip(RoundedCornerShape(10.dp))) {
                                 if (p != null && p.fraction > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(if (p.finished) 1f else p.fraction).height(4.dp).background(Color.White))
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

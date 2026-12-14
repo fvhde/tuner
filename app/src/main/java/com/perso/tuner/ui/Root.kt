@@ -98,10 +98,20 @@ fun TunerRoot(app: AppState) {
     // dozen steps a second are enough for motion this slow, and cost a fraction of animating every frame.
     val clock = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(app.motion) {
-        while (app.motion) { delay(80); clock.floatValue += .08f }
+        while (app.motion) {
+            delay(80)
+            // It stands still while the remote is in use (see AppState.keysBusy): those frames are the keys'.
+            if (app.keysBusy()) continue
+            clock.floatValue += .08f
+        }
     }
-    // The glass's slow fades step on the same ticks, so that one redraw serves both.
-    SideEffect { glass.clock = if (app.motion) clock else null }
+    // The glass's slow fades step on the same ticks, so that one redraw serves both, and pause with them.
+    SideEffect {
+        glass.clock = if (app.motion) clock else null
+        glass.keysBusy = app::keysBusy
+    }
+    // Behind the small window the menus come first (see SmallPicture.kt).
+    SideEffect { app.player.small = app.miniWindow }
     CompositionLocalProvider(LocalGlass provides glass, LocalAccent provides accent, LocalMotion provides (if (app.motion) clock else null)) {
         Box(
             Modifier.fillMaxSize().onGloballyPositioned {

@@ -205,6 +205,9 @@ const val RECENT_COUNT = 5
 const val TREE_ROWS = 16
 const val SETTINGS_ROWS = 6
 
+/** How long after a key the things that move by themselves wait before moving again (see [AppState.keysBusy]). */
+const val KEYS_REST = 1_000L
+
 /** First visible index of a list that keeps the focused row [lead] rows from the top while scrolling. */
 fun windowTop(focus: Int, total: Int, visible: Int, lead: Int = 3): Int = (focus - lead).coerceIn(0, maxOf(0, total - visible))
 
@@ -238,12 +241,14 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     val miniWindow: Boolean get() = miniOn && screen in MINI_SCREENS && play.vod == null && play.ch != null && player.status != PlayStatus.Idle
 
     /** Where the small window sits on this screen: a corner the screen leaves free (see [MiniPicture]). */
-    fun miniSpot(): MiniSpot = when (screen) {
-        // The lists of films and series fold their bar away: the window waits under the posters, and joins the bar when it comes down.
-        Screen.Movies, Screen.Series -> if (dock != null) MiniSpot.Bar else MiniSpot.BottomEnd
+    fun miniSpot(): MiniSpot = when {
         // A series' episodes fill the right of its page.
-        Screen.SeriesDetail -> MiniSpot.BottomStart
-        Screen.MovieDetail -> MiniSpot.TopEnd
+        screen == Screen.SeriesDetail -> MiniSpot.BottomStart
+        screen == Screen.MovieDetail -> MiniSpot.TopEnd
+        // Large is too wide for the bar: it stays in the bottom corner, over the screen.
+        miniSize >= 2 -> MiniSpot.BottomEnd
+        // The lists of films and series fold their bar away: the window waits under the posters, and joins the bar when it comes down.
+        screen == Screen.Movies || screen == Screen.Series -> if (dock != null) MiniSpot.Bar else MiniSpot.BottomEnd
         else -> MiniSpot.Bar
     }
 
@@ -291,6 +296,16 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
 
     var now by mutableLongStateOf(System.currentTimeMillis())
         private set
+
+    /**
+     * Brings [now] up to date for a key, when it is more than a few seconds old (it moves on by itself every 15).
+     * Not at every key: everything on screen that shows a time or a "live" badge is drawn again when it changes,
+     * and set at every key it rebuilt every card of the football hub and every row of the guide at each step.
+     * Nothing shown is finer than the minute.
+     */
+    private fun freshNow(t: Long) {
+        if (t - now >= 5_000) now = t
+    }
     var home by mutableStateOf(HomeState())
         internal set
     var guide by mutableStateOf(GuideState())
@@ -429,6 +444,13 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     @Volatile
     var lastKeyAt = 0L
         private set
+
+    /**
+     * The remote is being used: keys came within the last second. What moves by itself (the background's drift, the
+     * glass's slow fades, the LIVE badges) holds still meanwhile, so that every frame goes to what the keys move.
+     * All of it is slow enough that nobody sees it pause.
+     */
+    fun keysBusy(): Boolean = System.currentTimeMillis() - lastKeyAt < KEYS_REST
 
     private var osdJob: Job? = null
     private var toastJob: Job? = null
@@ -684,14 +706,15 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     /** A key from the remote. Returns false only for Back with nothing left to close. */
     fun key(k: Key): Boolean {
         if (!booted) return true
-        now = System.currentTimeMillis()
-        lastKeyAt = now
+        lastKeyAt = System.currentTimeMillis()
+        freshNow(lastKeyAt)
         if (num.isNotEmpty() && k == Key.Back) { numJob?.cancel(); num = ""; return true }
         if (prompt != null) { if (k == Key.Back || k == Key.Ok || k == Key.Down) closePrompt(); return true }
         if (modal != null) { kModal(k); return true }
         // A reminder takes OK and Back, once it has been up long enough to have been seen; the rest goes on underneath.
         matchPrompt?.let { p ->
-            if (now - p.at > 1200) {
+            // (The key's own time: [now] may be a few seconds behind.)
+            if (lastKeyAt - p.at > 1200) {
                 if (k == Key.Ok) { closeMatchPrompt(); goToMatch(football.fixture(p.fixture.id) ?: p.fixture, watch = true); return true }
                 if (k == Key.Back) { closeMatchPrompt(); return true }
             }
@@ -1411,18 +1434,31 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     /** Today's and tomorrow's matches under a heading per day. */
     fun hubLines(): List<HubLine> {
         val today = formatDay(now)
+        val fixtures = football.fixtures
+        val favourites = football.favourites
+        // Kept from one redraw to the next until the matches, the followed clubs or the day change: it was worked out
+        // three or four times for every key (a date written out for each of a hundred matches, the clubs' names
+        // compared), which a weak TV felt on each step through the cards.
+        linesMemo?.let { if (it.fixtures === fixtures && it.favourites === favourites && it.today == today && it.french == Lang.french) return it.lines }
         val tomorrow = formatDay(now + 24 * 60 * MINUTE)
         val yesterday = formatDay(now - 24 * 60 * MINUTE)
         // What you can watch comes first; last night's results sit at the bottom.
         val order = listOf(today, tomorrow, yesterday)
-        return football.fixtures.groupBy { formatDay(it.kickoff) }.entries
+        return fixtures.groupBy { formatDay(it.kickoff) }.entries
             .sortedBy { (day, _) -> order.indexOf(day).let { if (it < 0) order.size else it } }
             .flatMap { (day, list) ->
                 val title = when (day) { today -> tr("TODAY · %s", day); tomorrow -> tr("TOMORROW · %s", day); yesterday -> tr("YESTERDAY · RESULTS"); else -> day }.uppercase()
                 // The followed clubs' matches open each day.
                 listOf(HubLine.Head(title)) + list.sortedByDescending { football.ours(it) }.map { HubLine.Match(it) }
             }
+            .also { linesMemo = LinesMemo(fixtures, favourites, today, Lang.french, it) }
     }
+
+    private class LinesMemo(val fixtures: List<Fixture>, val favourites: List<Any>, val today: String, val french: Boolean, val lines: List<HubLine>)
+    private var linesMemo: LinesMemo? = null
+
+    private class CardsMemo(val lines: List<HubLine>, val channels: Map<Int, List<Channel>>, val live: Boolean, val minute: Long, val rows: List<Pair<String, List<Fixture>>>)
+    private var cardsMemo: CardsMemo? = null
 
     // ---------------------------------------------------------------- the matches as cards
 
@@ -1432,6 +1468,16 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
      * matches worth looking at now: those being played, the followed clubs' first, then the next to kick off.
      */
     fun hubCardRows(): List<Pair<String, List<Fixture>>> {
+        // Kept like [hubLines], and for the same minute: whether a match is on, and the featured order, go by the clock.
+        val lines = hubLines()
+        val channels = football.channels
+        val live = foot.live
+        val minute = now / MINUTE
+        cardsMemo?.let { if (it.lines === lines && it.channels === channels && it.live == live && it.minute == minute) return it.rows }
+        return cardRows(lines).also { cardsMemo = CardsMemo(lines, channels, live, minute, it) }
+    }
+
+    private fun cardRows(lines: List<HubLine>): List<Pair<String, List<Fixture>>> {
         // With "Live" chosen above the cards, only the matches being played are left, in the same layout.
         val wanted = { f: Fixture -> !foot.live || football.inPlay(f, now) }
         fun rank(f: Fixture) = (if (football.inPlay(f, now)) 0 else 2) + if (football.ours(f)) 0 else 1
@@ -1442,7 +1488,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         // A match put forward is not shown a second time in its day's row.
         val shown = featured.mapTo(HashSet()) { it.id }
         val days = ArrayList<Pair<String, ArrayList<Fixture>>>()
-        for (line in hubLines()) when (line) {
+        for (line in lines) when (line) {
             is HubLine.Head -> days += line.title to ArrayList()
             is HubLine.Match -> if (wanted(line.fixture) && line.fixture.id !in shown) days.lastOrNull()?.second?.add(line.fixture)
         }
@@ -1686,8 +1732,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
      */
     fun touch(focused: Boolean, press: Boolean = false, aim: () -> Unit) {
         if (!booted) return
-        now = System.currentTimeMillis()
-        lastKeyAt = now
+        lastKeyAt = System.currentTimeMillis()
+        freshNow(lastKeyAt)
         if (!focused) aim()
         if (focused || press) key(Key.Ok)
     }
@@ -2147,7 +2193,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                     if (!miniOn && play.vod == null) closePicture()
                 },
                 // Seen at once: Settings is one of the window's screens.
-                SetRow(tr("Small picture size"), tr("Large covers a little more of the screens' corners."), "value", listOf(trc("size", "Small"), trc("size", "Medium"), trc("size", "Large"))[miniSize.coerceIn(0, 2)]) {
+                SetRow(tr("Small picture size"), tr("Large takes an eighth of the screen, over a corner of it."), "value", listOf(trc("size", "Small"), trc("size", "Medium"), trc("size", "Large"))[miniSize.coerceIn(0, 2)]) {
                     miniSize = (miniSize + 1) % 3; repo.prefs.miniSize = miniSize
                 }.takeIf { miniOn },
                 SetRow(tr("Stream format"), tr("MPEG-TS works with most providers. Try HLS if channels stutter or don't open."), "value", if (liveFormat == "ts") "MPEG-TS" else "HLS") {

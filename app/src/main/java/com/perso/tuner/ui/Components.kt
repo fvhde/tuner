@@ -166,9 +166,15 @@ fun PillButton(label: String, focused: Boolean, icon: ImageVector? = null, idle:
 /** Where the small window sits: at the end of the top bar where there is one, else in a corner the screen leaves free. */
 enum class MiniSpot { Bar, TopEnd, BottomEnd, BottomStart }
 
-/** The small window's widths, small, medium and large (Settings › Playback): on the screens with a top bar, and in the bottom corners, where there is less room. */
-private val MINI_WIDTHS = intArrayOf(176, 208, 256)
-private val MINI_LOW_WIDTHS = intArrayOf(152, 176, 208)
+/**
+ * The small window's widths, small, medium and large (Settings › Playback): on the screens with a top bar, and in
+ * the bottom corners, where there is less room. Large is an eighth of the screen (452 × 254 of 1280 × 720), the
+ * size asked for after 256 wide proved too small to follow a match: too wide for the bar, it lies over a
+ * corner of the screen instead (see [AppState.miniSpot]).
+ */
+const val MINI_LARGE = 452
+private val MINI_WIDTHS = intArrayOf(176, 208, MINI_LARGE)
+private val MINI_LOW_WIDTHS = intArrayOf(152, 176, MINI_LARGE)
 
 /** The small window's width where it is now, in the size chosen. */
 fun miniWidth(app: AppState, spot: MiniSpot = app.miniSpot()): Int {

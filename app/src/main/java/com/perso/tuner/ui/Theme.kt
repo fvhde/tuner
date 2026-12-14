@@ -218,18 +218,17 @@ private fun Modifier.surface(radius: Int): Modifier = composed {
     if (glass == null || !glass.on) return@composed background(T.Surface)
     var at by remember { mutableStateOf(Offset.Zero) }
     onGloballyPositioned { at = it.positionInRoot() - glass.origin }.drawBehind {
-        glass.draw(this, at)
+        // Dark glass: a faint frost, so that over a black scene it is still a pane and not a hole. Light glass:
+        // the wash is what makes the pane lighter than its surroundings, smoky grey over black, and the colour
+        // of whatever is behind it elsewhere. Laid by the glass itself, with its tint when it can (see Glass.draw).
+        glass.draw(this, at, wash = Color.White.copy(alpha = if (glass.clear) .115f else .035f))
         if (!glass.clear) {
-            // Dark glass: a faint frost, so that over a black scene it is still a pane and not a hole, and the light along the top edge.
-            drawRect(Color.White.copy(alpha = .035f))
+            // And the light along the top edge.
             val reach = minOf(72.dp.toPx(), size.height * .6f)
             drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .10f), Color.Transparent), endY = reach), size = androidx.compose.ui.geometry.Size(size.width, reach))
             return@drawBehind
         }
-        // Light glass. The wash is what makes the pane lighter than its surroundings: smoky grey over black,
-        // and the colour of whatever is behind it elsewhere.
-        drawRect(Color.White.copy(alpha = .115f))
-        // It is a little domed: lighter towards the top, and a soft band of light just inside its edge, as a
+        // Light glass. It is a little domed: lighter towards the top, and a soft band of light just inside its edge, as a
         // pane with some thickness has. Nothing sharp: the thin rim itself is drawn by `panel`.
         drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .07f), Color.Transparent), endY = size.height * .55f))
         val corner = minOf(radius.dp.toPx(), size.minDimension / 2)

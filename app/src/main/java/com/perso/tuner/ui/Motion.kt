@@ -31,6 +31,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.floor
@@ -39,10 +42,23 @@ import kotlin.math.roundToInt
 /**
  * A tap from a touch screen (Tuner on a phone or a tablet). It deliberately isn't `clickable`: that
  * would enrol every row in Compose's own focus system, which this interface does without.
+ *
+ * A modifier node rather than `composed`: a composed modifier is a new one every time the item is built,
+ * so nothing that carried one (every card, poster and button) could be skipped when a key changed
+ * something else; this one is equal to the last as long as its [onTap] is the same.
  */
-fun Modifier.tap(onTap: () -> Unit): Modifier = composed {
-    val action by rememberUpdatedState(onTap)
-    pointerInput(Unit) { detectTapGestures(onTap = { action() }) }
+fun Modifier.tap(onTap: () -> Unit): Modifier = this then TapElement(onTap)
+
+private class TapElement(private val onTap: () -> Unit) : ModifierNodeElement<TapNode>() {
+    override fun create() = TapNode(onTap)
+    override fun update(node: TapNode) { node.action = onTap }
+    override fun equals(other: Any?) = other is TapElement && other.onTap === onTap
+    override fun hashCode() = System.identityHashCode(onTap)
+}
+
+private class TapNode(var action: () -> Unit) : DelegatingNode() {
+    // The gesture reads the action when the tap lands, so a new one takes over without restarting it.
+    private val input = delegate(SuspendingPointerInputModifierNode { detectTapGestures(onTap = { action() }) })
 }
 
 /** How long a focus change takes to fade. Short: it has to keep up with a held-down arrow key. */

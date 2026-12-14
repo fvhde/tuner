@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import com.perso.tuner.player.PlayStatus
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -93,10 +94,21 @@ fun HomeScreen(app: AppState) {
             )
         }
     }
-    // Dark only where the titles are: the picture itself is shown at full strength.
-    Box(Modifier.fillMaxSize().bleed().background(Brush.horizontalGradient(0f to T.Base.copy(alpha = .8f), .6f to Color.Transparent, 1f to Color.Transparent)))
-    // And under the rows at the bottom, whose headings stand on the picture itself: over a white studio set they vanished.
-    Box(Modifier.fillMaxSize().bleed().background(Brush.verticalGradient(.42f to Color.Transparent, 1f to T.Base.copy(alpha = .82f))))
+    Box(
+        Modifier.fillMaxSize().bleed().drawBehind {
+            // Each wash is painted only where it isn't clear: as two full-screen rectangles, their clear halves
+            // cost the graphics chip as much as the rest, on every frame.
+            // Dark only where the titles are: the picture itself is shown at full strength.
+            val dark = size.width * .6f
+            drawRect(Brush.horizontalGradient(0f to T.Base.copy(alpha = .8f), 1f to Color.Transparent, endX = dark), size = Size(dark, size.height))
+            // And under the rows at the bottom, whose headings stand on the picture itself: over a white studio set they vanished.
+            val top = size.height * .42f
+            drawRect(
+                Brush.verticalGradient(0f to Color.Transparent, 1f to T.Base.copy(alpha = .82f), startY = top, endY = size.height),
+                topLeft = Offset(0f, top), size = Size(size.width, size.height - top),
+            )
+        },
+    )
     TopNav(app, if (h.z == "nav") h.nav else -1)
     art?.match?.let { f ->
         Box(Modifier.fillMaxSize().padding(top = 128.dp, end = 76.dp), contentAlignment = Alignment.TopEnd) {
@@ -140,12 +152,13 @@ fun HomeScreen(app: AppState) {
         }
         // The match's button may run past the column the titles are held to.
         Row(Modifier.padding(top = 6.dp).wrapContentWidth(Alignment.Start, unbounded = true), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            fun hero(i: Int): () -> Unit = { app.touch(h.z == "hero" && h.i == i, press = true) { app.home = h.copy(z = "hero", i = i) } }
-            PillButton(tr(if (last != null) "Watch live" else "Browse channels"), h.z == "hero" && h.i == 0, if (last != null) Icons.Play else Icons.Tv, onTap = hero(0))
-            PillButton(tr("Open guide"), h.z == "hero" && h.i == 1, Icons.Grid, onTap = hero(1))
+            // Made once: a tap reads where the focus is when it happens, so the buttons are the same from key to key and aren't rebuilt.
+            val hero = remember(app) { List(3) { i -> { app.touch(app.home.let { it.z == "hero" && it.i == i }, press = true) { app.home = app.home.copy(z = "hero", i = i) } } } }
+            PillButton(tr(if (last != null) "Watch live" else "Browse channels"), h.z == "hero" && h.i == 0, if (last != null) Icons.Play else Icons.Tv, onTap = hero[0])
+            PillButton(tr("Open guide"), h.z == "hero" && h.i == 1, Icons.Grid, onTap = hero[1])
             // A followed club's match: the one being played, else its next.
             // (When the match is already shown large beside these buttons, its own button doesn't spell it out again: the long one ran over the crests.)
-            app.homeMatch()?.let { f -> PillButton(if (art?.match != null) tr("Match") else "${f.home.label} – ${f.away.label} · ${app.matchWhen(f)}", h.z == "hero" && h.i == 2, Icons.Football, onTap = hero(2)) }
+            app.homeMatch()?.let { f -> PillButton(if (art?.match != null) tr("Match") else "${f.home.label} – ${f.away.label} · ${app.matchWhen(f)}", h.z == "hero" && h.i == 2, Icons.Football, onTap = hero[2]) }
         }
     }
 
@@ -154,47 +167,55 @@ fun HomeScreen(app: AppState) {
         if (cont.isNotEmpty()) {
             Tx(tr("Continue watching"), 19, 800)
             Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                val accent = LocalAccent.current
-                cont.forEachIndexed { i, p ->
-                    val focused = h.z == "cont" && h.i == i
-                    Tint(focused) {
-                        Column(Modifier.tap { app.touch(focused, press = true) { app.home = h.copy(z = "cont", i = i) } }.scale(1f + .03f * focusFraction(focused)).glow(focused, 16).width(280.dp).panel(16).focusFill(focused)) {
-                            Box(Modifier.fillMaxWidth().height(100.dp).thumb(hueOf(p.title))) {
-                                if (!p.poster.isNullOrBlank()) AsyncImage(p.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
-                                Box(Modifier.padding(8.dp).round(999, T.Base.copy(alpha = .65f)).padding(horizontal = 10.dp, vertical = 2.dp)) {
-                                    Tx(if (p.kind == "movie") tr("MOVIE") else tr("SERIES"), 14, 800, Color.White)
-                                }
-                                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(p.fraction).height(4.dp).drawBehind { drawRect(accent.value) })
-                            }
-                            Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                // Titles saved before the tags some providers put first were recognised still carry them.
-                                Tx(com.perso.tuner.data.parseTitle(p.title).name, 17, 800)
-                                val left = minutesLabel(p.duration - p.position)
-                                Tx(if (p.kind == "movie") tr("Movie · %s left", left) else tr("%s · %s left", p.subtitle.substringBeforeLast(" · "), left), 15, color = LocalSub.current)
-                            }
-                        }
-                    }
-                }
+                cont.forEachIndexed { i, p -> ContinueCard(app, p, i, h.z == "cont" && h.i == i) }
             }
         }
         Tx(tr("My folders"), 19, 800)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            app.homeFolders().forEachIndexed { i, f ->
-                val focused = h.z == "folders" && h.i == i
-                Tint(focused) {
-                    Row(
-                        Modifier.tap { app.touch(focused, press = true) { app.home = h.copy(z = "folders", i = i) } }.glow(focused, 16).panel(16).focusFill(focused).padding(horizontal = 20.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Ic(if (f.ref == FolderRef.All) Icons.Folder else Icons.Star, 18)
-                        Tx(f.name, 17, 700)
-                        Tx(f.count.toString(), 15, 600, LocalSub.current)
-                    }
-                }
-            }
+            app.homeFolders().forEachIndexed { i, f -> HomeFolder(app, f, i, h.z == "folders" && h.i == i) }
         }
         if (app.userFolderCount == 0) Tx(tr("Hold OK on any channel to save it to a folder of your own."), 15, color = text(.8f))
+    }
+}
+
+/**
+ * A film or an episode to carry on with, on Home. A card of its own so that a key leaves it alone unless
+ * its focus changes: its tap reads Home's focus when it happens, rather than holding it.
+ */
+@Composable
+private fun ContinueCard(app: AppState, p: com.perso.tuner.data.Progress, i: Int, focused: Boolean) {
+    val accent = LocalAccent.current
+    Tint(focused) {
+        Column(Modifier.tap { app.touch(focused, press = true) { app.home = app.home.copy(z = "cont", i = i) } }.scale(1f + .03f * focusFraction(focused)).glow(focused, 16).width(280.dp).panel(16).focusFill(focused)) {
+            Cover(p.poster, hueOf(p.title), Modifier.fillMaxWidth().height(100.dp), Alignment.TopCenter) {
+                Box(Modifier.padding(8.dp).round(999, T.Base.copy(alpha = .65f)).padding(horizontal = 10.dp, vertical = 2.dp)) {
+                    Tx(if (p.kind == "movie") tr("MOVIE") else tr("SERIES"), 14, 800, Color.White)
+                }
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(p.fraction).height(4.dp).drawBehind { drawRect(accent.value) })
+            }
+            Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // Titles saved before the tags some providers put first were recognised still carry them.
+                Tx(com.perso.tuner.data.parseTitle(p.title).name, 17, 800)
+                val left = minutesLabel(p.duration - p.position)
+                Tx(if (p.kind == "movie") tr("Movie · %s left", left) else tr("%s · %s left", p.subtitle.substringBeforeLast(" · "), left), 15, color = LocalSub.current)
+            }
+        }
+    }
+}
+
+/** One of the folders on Home; on its own for the same reason as [ContinueCard]. */
+@Composable
+private fun HomeFolder(app: AppState, f: FolderEntry, i: Int, focused: Boolean) {
+    Tint(focused) {
+        Row(
+            Modifier.tap { app.touch(focused, press = true) { app.home = app.home.copy(z = "folders", i = i) } }.glow(focused, 16).panel(16).focusFill(focused).padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Ic(if (f.ref == FolderRef.All) Icons.Folder else Icons.Star, 18)
+            Tx(f.name, 17, 700)
+            Tx(f.count.toString(), 15, 600, LocalSub.current)
+        }
     }
 }
 

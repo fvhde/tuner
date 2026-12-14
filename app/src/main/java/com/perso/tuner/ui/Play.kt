@@ -322,9 +322,7 @@ private fun VodOsd(app: AppState, v: VodPlay, status: PlayStatus) {
     OsdCard(
         app = app,
         leading = {
-            Box(Modifier.fillMaxSize().thumb(hueOf(v.title))) {
-                if (!v.poster.isNullOrBlank()) AsyncImage(v.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            }
+            Cover(v.poster, hueOf(v.title), Modifier.fillMaxSize())
         },
         line = if (status == PlayStatus.Loading) "${v.sub} · ${tr("Loading…")}" else v.sub,
         title = v.title,

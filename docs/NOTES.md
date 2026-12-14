@@ -43,6 +43,23 @@ schedule, and the first sessions are slower. `./gradlew testDebugUnitTest` runs 
   with Motion off) instead of at every frame. Idle on Home over live TV a phone went from 120 frames
   a second to 13. A panel just opened gets its first frame after 0.4 s; the next ones wait until the
   remote has been still 1.5 s (3 s where a grab takes over 80 ms), so none lands between two presses.
+- What a key costs on a TV (traced on the TCL with `atrace`, the same 16 keys on Home, Films and
+  Football). The graphics chip is what keeps frames waiting: Android paints the whole frame again at
+  each one, so what counts is how much is painted, hidden or not. Every poster painted its two-gradient
+  stand-in under the picture that covers it (nearly two screens' worth a frame in Films): `Cover` now
+  stops painting it once the picture has loaded, for posters, backdrops, episode stills and Home's
+  cards. Home's two washes are painted only where they aren't clear, and a glass panel lays its tint
+  and its wash as one colour (`Glass.draw`). On the main thread: a lambda that holds a whole screen
+  state is new at every key, so nothing built with it is skipped (the posters' taps read the state
+  when the tap lands); `Modifier.tap` is a modifier node, equal from one build to the next (a
+  `composed` one never is, which kept every card from being skipped); `AppState.now`, which every
+  time and "live" badge reads, moves at most every 5 s for a key (`freshNow`; it ticks every 15 s,
+  and nothing shows less than a minute); the football hub's day lists are kept between redraws
+  (`hubLines`, `hubCardRows`). And while keys come in, what moves by itself holds still for a second
+  (`AppState.keysBusy`: the background's drift, the LIVE badges and the glass's slow fade, which now
+  ends by the clock's time so that a pause can't end it with a jump). With the small window on, the
+  slowest frames after a key (99th percentile) went from 150 ms to 101 in Films and Football and
+  from 150 to 129 on Home, and the main thread's work in Football halved.
 - The background painted where no picture plays is chosen in Settings › Appearance: six styles
   (Glow, Aurora, Gradient, Horizon, Plain, Black) and a colour, Automatic or one of seven for every
   screen. They are drawn once at thumbnail size and cached (`artBitmap` in `ui/Theme`).
@@ -279,8 +296,22 @@ then every few seconds, for as long as it takes.
   what slides in over that corner (the match panel, a match's menu: `miniAside`). It has the sound once
   the channel has been watched full screen (Back from it goes by Home, which is silent); a channel that
   only started by itself at launch stays silent there. A film or an episode ends it: one connection.
-  Settings › Playback turns it off and sizes it (small, medium, large: `miniWidth`, a little smaller in
-  the bottom corners, where there is less room; large covers a little more of the screens' corners).
+  Settings › Playback turns it off and sizes it (`miniWidth`): small and medium fit the corners above,
+  a little smaller in the bottom ones, where there is less room. Large is an eighth of the screen
+  (452 × 254), asked for once 256 wide proved too small to follow a match on the TV: too wide for the
+  bar, it lies over the bottom-right corner of the screens that have one (posters, the match cards,
+  the last settings rows' values go under it), and keeps the free corners of a film's and a series' page.
+  What it costs (`player/SmallPicture.kt`, switched by `TunerPlayer.small`): on the TCL TV, going
+  through the films with a 50-pictures-a-second channel in the window, decoding, sound and showing each
+  picture took about two of the four cores (none with the window off), and the player's threads, which
+  ask for a higher rank than the menus, won every contest for a core: the slowest frames took 150 to
+  200 ms instead of about 100. While the window is up, those threads drop to an ordinary rank (put back
+  as they were when the picture fills the screen again) and the window leaves out every other picture
+  of a 50 or 60 a second stream, which halves what the TV spends showing them; the slowest frames went
+  back to the window-off figures. What is left (the TV's decoder, picture processing and compositor,
+  all above any app's rank) only goes away with the window. Measured with the gaps between frames
+  (`dumpsys gfxinfo … framestats`) on one looping path of keys, and an `atrace` of who held the core
+  while the drawing threads waited.
 - **Playback info** (the last button of the bar, then Playback info): format, decoder and whether it
   is the TV's chip or software, megabits arriving, buffer, dropped frames, the screen's rate. It stays
   up from channel to channel, so it is a plain pane rather than glass, which would keep reading the

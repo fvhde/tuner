@@ -32,8 +32,10 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -44,13 +46,16 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoFrameMetadataListener
+import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import com.perso.tuner.data.USER_AGENT
 import com.perso.tuner.text.tr
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -261,6 +266,29 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     private var lastMove = 0L
     private var lastPosition = -1L
 
+    /** Set while the renderers are built, below: declared before them so that its own initialiser can't wipe it. */
+    private var thinning: ThinningVideoRenderer? = null
+    private val ranks = PlayerRanks()
+    private var yielding: Job? = null
+
+    /**
+     * True while the picture is only the small window over the menus (see SmallPicture.kt): the menus then
+     * come first, and the window shows at most about 30 pictures a second.
+     */
+    @Volatile
+    var small = false
+        set(v) {
+            if (field == v) return
+            field = v
+            thinning?.thin = v
+            yielding?.cancel()
+            yielding = scope.launch(Dispatchers.Default) {
+                if (!v) { ranks.restore(); return@launch }
+                // Again now and then: a decoder opened meanwhile comes with threads of its own.
+                while (true) { ranks.lower(); delay(3_000) }
+            }
+        }
+
     val exo: ExoPlayer = run {
         // A stalled stream should become an error quickly, so that it can be reconnected.
         val client = http.newBuilder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
@@ -278,6 +306,25 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
                     DefaultAudioSink.Builder(context).setEnableFloatOutput(enableFloatOutput).setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                         .setAudioProcessors(arrayOf(night)).build(),
                 )
+
+            // The platform's video renderer, as the factory builds it, in the version that can show fewer pictures.
+            override fun buildVideoRenderers(
+                context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean,
+                eventHandler: Handler, eventListener: VideoRendererEventListener, allowedVideoJoiningTimeMs: Long, out: ArrayList<Renderer>,
+            ) {
+                super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out)
+                val i = out.indexOfFirst { it.javaClass == MediaCodecVideoRenderer::class.java }
+                if (i < 0) return
+                out[i] = ThinningVideoRenderer(
+                    MediaCodecVideoRenderer.Builder(context)
+                        .setMediaCodecSelector(mediaCodecSelector)
+                        .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
+                        .setEnableDecoderFallback(enableDecoderFallback)
+                        .setEventHandler(eventHandler)
+                        .setEventListener(eventListener)
+                        .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
+                ).also { thinning = it }
+            }
         }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
@@ -878,6 +925,8 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
 
         override fun onVideoFrameAboutToBeRendered(presentationTimeUs: Long, releaseTimeNs: Long, format: Format, mediaFormat: MediaFormat?) {
             if (declared) return
+            // The small window leaves pictures out: its rhythm is not the stream's.
+            if (small) { fresh = true; return }
             if (fresh) { fresh = false; n = 0; said = 0f; last = presentationTimeUs; return }
             val gap = presentationTimeUs - last
             last = presentationTimeUs

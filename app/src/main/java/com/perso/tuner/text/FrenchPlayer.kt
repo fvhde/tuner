@@ -14,7 +14,7 @@ internal val FR_PLAYER = mapOf(
     "No channels in this folder. Press ◀ ▶ for another folder." to "Aucune chaîne dans ce dossier. ◀ ▶ pour un autre dossier.",
     "OK  Switch" to "OK  Regarder", "OK  Choose      Back  Close" to "OK  Choisir      Retour  Fermer",
     "OK  Full screen      Hold OK  Close" to "OK  Plein écran      OK maintenu  Fermer",
-    "Small picture size" to "Taille de la petite image", "Large covers a little more of the screens' corners." to "En grande, elle couvre un peu plus les coins des écrans.",
+    "Small picture size" to "Taille de la petite image", "Large takes an eighth of the screen, over a corner of it." to "En grande, elle prend un huitième de l'écran, par-dessus un de ses coins.",
     "size|Small" to "Petite", "size|Medium" to "Moyenne", "size|Large" to "Grande",
     "Small picture while browsing" to "Petite image pendant la navigation",
     "Football, films, series, search and settings: the channel goes on in a corner. OK on it brings it back full screen." to "Football, films, séries, recherche et réglages : la chaîne continue dans un coin. OK dessus la remet en grand.", "◀ ▶  Folder" to "◀ ▶  Dossier", "Back  Close" to "Retour  Fermer",

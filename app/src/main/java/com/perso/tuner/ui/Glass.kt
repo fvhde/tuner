@@ -122,14 +122,20 @@ class Glass {
         steadyOn = true
         val start = android.os.SystemClock.uptimeMillis()
         while (true) {
-            val elapsed = android.os.SystemClock.uptimeMillis() - start
-            if (elapsed >= fadeMillis + STEADY_STEP) break
-            if (clock == null) ownClock.floatValue = elapsed / 1000f + steadyFrom
+            // Over by the clock's own time, not the wall's: the clock stands still while keys are pressed, and a fade
+            // timed by the wall would then end with a jump.
+            if (time() - steadyFrom >= steadySeconds + STEADY_STEP / 1000f) break
+            // A clock that went away meanwhile (Motion switched off) must not hold the fade for ever.
+            if (android.os.SystemClock.uptimeMillis() - start > 4L * fadeMillis + 60_000L) break
             delay(STEADY_STEP)
+            if (clock == null && !keysBusy()) ownClock.floatValue += STEADY_STEP / 1000f
         }
         // Done: the panes stop following the clock until the next reading.
         steadyOn = false
     }
+
+    /** True while the remote is in use (see AppState.keysBusy); set by TunerRoot. */
+    var keysBusy: () -> Boolean = { false }
 
     private var fading: kotlinx.coroutines.Job? = null
 
@@ -154,13 +160,18 @@ class Glass {
         current = null
     }
 
-    /** Paints the panel background for a panel whose top-left corner is at [at] on the stage. */
-    fun draw(scope: DrawScope, at: Offset) = with(scope) {
+    /**
+     * Paints the panel background for a panel whose top-left corner is at [at] on the stage, then [wash] over it
+     * (the pane's own lightness, see `surface`).
+     */
+    fun draw(scope: DrawScope, at: Offset, wash: Color = Color.Transparent) = with(scope) {
         val now = current
         // With nothing blurred to show: over the soft placeholder art a light tint already reads as
         // glass; over sharp video it has to be dark to stay readable.
         if (now == null || stage == IntSize.Zero) {
-            drawRect(TINT.copy(alpha = if (videoBehind) (if (clear) PLAIN_CLEAR else PLAIN) else if (clear) ART_CLEAR else CLEAR))
+            // The tint and the wash are two flat colours: laid as one, they cost the graphics chip one pass over
+            // the panel instead of two, for the same colour (a whole screen of it on Football's panel).
+            drawRect(over(TINT.copy(alpha = if (videoBehind) (if (clear) PLAIN_CLEAR else PLAIN) else if (clear) ART_CLEAR else CLEAR), wash))
             return
         }
         val offset = IntOffset(-at.x.toInt(), -at.y.toInt())
@@ -178,6 +189,15 @@ class Glass {
         val top = solidity * t
         if (before != null && t < 1f) drawImage(before, dstOffset = offset, dstSize = stage, alpha = solidity * (1 - t) / (1 - top), filterQuality = FilterQuality.Low)
         drawImage(now, dstOffset = offset, dstSize = stage, alpha = top, filterQuality = FilterQuality.Low)
+        if (wash.alpha > 0f) drawRect(wash)
+    }
+
+    /** [top] laid over [under], as one colour: painting it once looks exactly like painting the two in turn. */
+    private fun over(under: Color, top: Color): Color {
+        val a = top.alpha + under.alpha * (1 - top.alpha)
+        if (a <= 0f) return Color.Transparent
+        fun mix(t: Float, u: Float) = ((t * top.alpha + u * under.alpha * (1 - top.alpha)) / a).coerceIn(0f, 1f)
+        return Color(mix(top.red, under.red), mix(top.green, under.green), mix(top.blue, under.blue), a)
     }
 
     companion object {
