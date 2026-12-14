@@ -80,7 +80,8 @@ fun SettingsScreen(app: AppState) {
         Modifier.padding(start = 336.dp, top = 92.dp, end = 20.dp, bottom = 20.dp).fillMaxSize().panel().padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The small window reaches down into this corner: the count of rows keeps clear of it.
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = (8 + if (app.miniWindow) MINI_W + 2 * MINI_RIM else 0).dp, top = 4.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Tx(tr(SET_CATEGORIES[st.cat].name), 22, 800, modifier = Modifier.weight(1f))
             if (rows.size > SETTINGS_ROWS) Tx(tr("%d of %d", (st.i + 1).coerceAtMost(rows.size), rows.size), 15, color = text(.8f))
         }

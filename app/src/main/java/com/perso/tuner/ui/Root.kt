@@ -145,6 +145,9 @@ fun TunerRoot(app: AppState) {
 
             if (app.docked) Dock(app)
 
+            // Live TV goes on in a corner of the screens that used to stop it; out of the way of what slides in over that corner.
+            if (app.miniWindow && !app.miniAside()) MiniPicture(app)
+
             // The match panel slides in from the right, over the picture or over the hub.
             var lastMatch by remember { mutableStateOf<MatchPanelState?>(null) }
             app.matchPanel?.let { lastMatch = it }

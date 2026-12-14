@@ -178,6 +178,9 @@ val SETUP_TYPES get() = listOf(
     ),
 )
 
+/** The screens that used to stop live TV and keep it now in a small window (see [AppState.miniWindow]). */
+val MINI_SCREENS = setOf(Screen.Football, Screen.Movies, Screen.Series, Screen.MovieDetail, Screen.SeriesDetail, Screen.Search, Screen.Settings)
+
 val SET_CATEGORIES = listOf(
     SetCategory("Playlist", Icons.Library),
     SetCategory("Folders", Icons.Folder),
@@ -223,8 +226,61 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             add(tr("Guide") to Screen.Guide)
             add(tr("Search") to Screen.Search)
             add(tr("Settings") to Screen.Settings)
+            // The small window, last of the bar: OK on it brings the picture back full screen.
+            if (miniWindow) add(tr("Picture") to Screen.Play)
         }
     }
+
+    /**
+     * True while a live channel goes on in a small window: on one of [MINI_SCREENS], with the setting on and
+     * something playing. Starting a film or an episode takes the connection, and the window with it.
+     */
+    val miniWindow: Boolean get() = miniOn && screen in MINI_SCREENS && play.vod == null && play.ch != null && player.status != PlayStatus.Idle
+
+    /** Where the small window sits on this screen: a corner the screen leaves free (see [MiniPicture]). */
+    fun miniSpot(): MiniSpot = when (screen) {
+        // The lists of films and series fold their bar away: the window waits under the posters, and joins the bar when it comes down.
+        Screen.Movies, Screen.Series -> if (dock != null) MiniSpot.Bar else MiniSpot.BottomEnd
+        // A series' episodes fill the right of its page.
+        Screen.SeriesDetail -> MiniSpot.BottomStart
+        Screen.MovieDetail -> MiniSpot.TopEnd
+        else -> MiniSpot.Bar
+    }
+
+    /** The window steps aside (the sound goes on) for what slides in over its corner: the match panel, a match's own menu in Football. */
+    fun miniAside(): Boolean = matchPanel != null || (screen == Screen.Football && foot.z == "side")
+
+    /** The window has the focus: it is the entry of the top bar the screen's focus is on. */
+    fun miniFocused(): Boolean {
+        val i = nav.indexOfFirst { it.second == Screen.Play }
+        if (i < 0) return false
+        return when (screen) {
+            Screen.Football -> foot.z == "nav" && foot.nav == i
+            Screen.Search -> search.z == "nav" && search.nav == i
+            Screen.Settings -> settings.z == "nav" && settings.nav == i
+            else -> dock == i
+        }
+    }
+
+    /** Back to the picture the small window shows, full screen with its bar; Back returns here. */
+    fun openPicture() {
+        if (!miniWindow) return
+        matchPanel = null
+        dock = null
+        go(Screen.Play)
+        play = play.copy(osd = true, btn = homeButton(), sw = false, more = -1, pick = null, scores = false)
+        armOsd()
+    }
+
+    /** Hold OK on the small window: the channel stops, and the screen stays as it is. */
+    private fun closePicture() {
+        streamJob?.cancel()
+        player.stop()
+        listening = false
+    }
+
+    /** The live channel has been watched full screen since it started: the small window then plays it with the sound. */
+    private var listening = false
     private fun navIndex(s: Screen) = nav.indexOfFirst { it.second == s }.coerceAtLeast(0)
 
     var booted by mutableStateOf(false)
@@ -261,6 +317,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     var lastCh by mutableStateOf<String?>(null)
         private set
     var showClock by mutableStateOf(true)
+
+    /** Settings › Playback: live TV goes on in a small window on the screens that used to stop it (see [miniWindow]). */
+    var miniOn by mutableStateOf(true)
         private set
     var glass by mutableStateOf(true)
         private set
@@ -417,6 +476,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             repo.load()
             Lang.choice = repo.prefs.language
             showClock = repo.prefs.showClock
+            miniOn = repo.prefs.miniWindow
             motion = repo.prefs.motion
             glass = repo.prefs.glass
             glassClear = repo.prefs.glassClear
@@ -547,11 +607,14 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     private fun show(s: Screen) {
         screen = s
         dock = null
-        // Live TV keeps running behind Home (muted), the channel list and the guide. Anywhere else it is
-        // stopped: most accounts allow a single connection, and a movie needs it.
-        val liveScreen = s == Screen.Play || s == Screen.Channels || s == Screen.Guide || s == Screen.Home
-        if (!liveScreen && play.vod == null) { streamJob?.cancel(); player.stop() }
-        player.setMuted(s == Screen.Home)
+        // Live TV keeps running behind Home (muted), the channel list and the guide, and in a small window on the
+        // screens of MINI_SCREENS. Anywhere else it is stopped: most accounts allow a single connection, and a movie needs it.
+        val liveScreen = s == Screen.Play || s == Screen.Channels || s == Screen.Guide || s == Screen.Home || (miniOn && s in MINI_SCREENS)
+        if (!liveScreen && play.vod == null) { streamJob?.cancel(); player.stop(); listening = false }
+        // The small window has the sound once the channel has been watched full screen (Back from it goes by Home,
+        // which is silent); a channel that only started by itself behind Home at launch stays silent there too.
+        if (s == Screen.Play && play.vod == null) listening = true
+        player.setMuted(if (miniOn && s in MINI_SCREENS) !listening else s == Screen.Home)
     }
 
     internal fun go(s: Screen) {
@@ -585,7 +648,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             // Back a second time leaves the screen, as it did before the menu could fold.
             Key.Back -> { dock = null; return back() }
             Key.Ok -> if (nav[at].second == screen) dock = null else navKey(at, k) {}
-            Key.Left, Key.Right -> navKey(at, k) { dock = it }
+            Key.Left, Key.Right, Key.Menu -> navKey(at, k) { dock = it }
             else -> Unit
         }
         return true
@@ -629,6 +692,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                 if (k == Key.Back) { closeMatchPrompt(); return true }
             }
         }
+        // ▶‖ brings back the picture the small window shows, wherever the focus is.
+        if (k == Key.PlayPause && miniWindow) { openPicture(); return true }
         if (matchPanel != null) { kMatch(k); return true }
         dock?.let { if (docked) return kDock(it.coerceIn(0, nav.size - 1), k) }
         return when (screen) {
@@ -1124,8 +1189,11 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                     // As cards, the screen opens on the match put forward, not on the first of the day's list.
                     if (footballCards && foot.tab == 0) aimCard(hubCardRows(), 0, 0)
                 }
+                Screen.Play -> openPicture()
                 else -> { top(target); settings = settings.copy(z = "cat", nav = nav) }
             }
+            // Held OK on the small window closes it; the focus goes back to the entry before it.
+            Key.Menu -> if (this.nav.getOrNull(nav)?.second == Screen.Play) { closePicture(); setNav(nav - 1) }
             Key.Back -> if (screen != Screen.Home) { top(Screen.Home); home = home.copy(z = "nav", nav = 0) } else return false
             else -> Unit
         }
@@ -2068,6 +2136,11 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                 ) { subtitleMode = (subtitleMode + 1) % 3; repo.prefs.subtitleMode = subtitleMode; applyTrackPreferences() },
                 SetRow(tr("Start on last channel"), tr("Open the last watched channel at launch"), "toggle", on = startOnLast) {
                     startOnLast = !startOnLast; repo.prefs.startOnLastChannel = startOnLast
+                },
+                SetRow(tr("Small picture while browsing"), tr("Football, films, series, search and settings: the channel goes on in a corner. OK on it brings it back full screen."), "toggle", on = miniOn) {
+                    miniOn = !miniOn; repo.prefs.miniWindow = miniOn
+                    // Turned off from Settings, which is one of the window's screens: the channel stops as it would have.
+                    if (!miniOn && play.vod == null) closePicture()
                 },
                 SetRow(tr("Stream format"), tr("MPEG-TS works with most providers. Try HLS if channels stutter or don't open."), "value", if (liveFormat == "ts") "MPEG-TS" else "HLS") {
                     liveFormat = otherFormat; repo.prefs.liveFormat = liveFormat

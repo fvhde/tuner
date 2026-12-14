@@ -130,6 +130,11 @@ class Prefs(private val context: Context) {
         get() = sp.getBoolean("showClock", true)
         set(v) = sp.edit().putBoolean("showClock", v).apply()
 
+    /** Live TV goes on in a small window while the viewer looks elsewhere in Tuner. */
+    var miniWindow: Boolean
+        get() = sp.getBoolean("miniWindow", true)
+        set(v) = sp.edit().putBoolean("miniWindow", v).apply()
+
     /** Refresh channels, movies and series once a day without being asked. */
     var autoUpdate: Boolean
         get() = sp.getBoolean("autoUpdate", true)

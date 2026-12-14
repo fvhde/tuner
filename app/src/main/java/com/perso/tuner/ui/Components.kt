@@ -29,6 +29,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.runtime.key
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,7 +75,7 @@ fun minutesLabel(millis: Long): String {
  * picture are handed to [Glass] for the panels on top.
  */
 @Composable
-fun VideoSurface(player: TunerPlayer, frost: Boolean, window: Boolean = false, shape: Int = 0, lastInput: () -> Long) {
+fun VideoSurface(player: TunerPlayer, frost: Boolean, window: Boolean = false, shape: Int = 0, mini: Boolean = false, lastInput: () -> Long) {
     val glass = LocalGlass.current
     var view by remember { mutableStateOf<SurfaceView?>(null) }
     LaunchedEffect(view, frost, glass) {
@@ -80,10 +83,11 @@ fun VideoSurface(player: TunerPlayer, frost: Boolean, window: Boolean = false, s
         if (v != null && frost && glass != null) captureVideo(v, glass, lastInput)
     }
     // The guide shows the picture in the small window at its top-left corner (see GuideScreen); everywhere else it fills the screen.
+    // The small window of the other screens (see MiniPicture) is sized by its frame.
     val frame = if (window) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(start = 20.dp, top = 20.dp).size(GUIDE_PREVIEW_WIDTH.dp, GUIDE_PREVIEW_HEIGHT.dp) else Modifier.fillMaxSize()
     BoxWithConstraints(frame.background(Color.Black), contentAlignment = Alignment.Center) {
-        // The shape the viewer asked for where the stream's own isn't wanted (see PICTURE_MODES). The guide's small window always shows the whole picture.
-        val asked = if (window) 0 else shape
+        // The shape the viewer asked for where the stream's own isn't wanted (see PICTURE_MODES). The small windows always show the whole picture.
+        val asked = if (window || mini) 0 else shape
         val aspect = when (asked) { 3 -> 16f / 9f; 4 -> 4f / 3f; else -> player.aspect }
         val screen = maxWidth / maxHeight
         val size = when {
@@ -94,18 +98,26 @@ fun VideoSurface(player: TunerPlayer, frost: Boolean, window: Boolean = false, s
             asked == 2 -> (if (aspect > screen) maxWidth to maxWidth / aspect else maxHeight * aspect to maxHeight).let { (w, h) -> Modifier.requiredSize(w * ZOOM, h * ZOOM) }
             else -> Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 16f / 9f)
         }
-        AndroidView(
-            factory = { context ->
-                SurfaceView(context).also { v ->
-                    player.exo.setVideoSurfaceView(v)
-                    // Hiding the view and showing it again makes Android give it a brand new surface.
-                    player.freshSurface = { v.visibility = View.INVISIBLE; v.visibility = View.VISIBLE }
-                    view = v
-                }
-            },
-            onRelease = { player.exo.clearVideoSurfaceView(it); player.freshSurface = null; view = null },
-            modifier = size,
-        )
+        // A surface is behind the window's own drawing, or above all of it: that is decided when it is made, so the
+        // small window (above: a panel may reach under its corner) gets a surface of its own.
+        key(mini) {
+            AndroidView(
+                factory = { context ->
+                    SurfaceView(context).also { v ->
+                        if (mini) v.setZOrderMediaOverlay(true)
+                        player.exo.setVideoSurfaceView(v)
+                        // Hiding the view and showing it again makes Android give it a brand new surface.
+                        val fresh = { v.visibility = View.INVISIBLE; v.visibility = View.VISIBLE }
+                        player.freshSurface = fresh
+                        v.tag = fresh
+                        view = v
+                    }
+                },
+                // The surface that replaces this one may already be in place: only its own hook is taken away.
+                onRelease = { player.exo.clearVideoSurfaceView(it); if (player.freshSurface === it.tag) player.freshSurface = null; view = null },
+                modifier = size,
+            )
+        }
     }
 }
 
@@ -151,6 +163,43 @@ fun PillButton(label: String, focused: Boolean, icon: ImageVector? = null, idle:
     }
 }
 
+/** Where the small window sits: at the end of the top bar where there is one, else in a corner the screen leaves free. */
+enum class MiniSpot { Bar, TopEnd, BottomEnd, BottomStart }
+
+/** The small window's width on the screens with a top bar, and in the bottom corners (where there is less room). */
+const val MINI_W = 208
+const val MINI_SMALL_W = 176
+/** The frame around the picture: a thin rim, white while the window has the focus. */
+const val MINI_RIM = 5
+
+/**
+ * Live TV in a small window, on the screens that used to stop it (see [AppState.miniWindow]). The picture is a
+ * surface of its own laid over the interface, which can't draw on it; the frame around it is what lights up.
+ * OK on it at the end of the top bar, ▶‖, or a tap brings it back full screen.
+ */
+@Composable
+fun MiniPicture(app: AppState) {
+    val spot = app.miniSpot()
+    val w = if (spot == MiniSpot.BottomEnd || spot == MiniSpot.BottomStart) MINI_SMALL_W else MINI_W
+    val h = w * 9 / 16
+    val focused = app.miniFocused()
+    val (align, pad) = when (spot) {
+        MiniSpot.BottomEnd -> Alignment.BottomEnd to PaddingValues(end = 24.dp, bottom = 10.dp)
+        MiniSpot.BottomStart -> Alignment.BottomStart to PaddingValues(start = 24.dp, bottom = 10.dp)
+        // Level with the top bar, whose buttons start 24 down.
+        else -> Alignment.TopEnd to PaddingValues(end = 32.dp, top = (24 - MINI_RIM).dp)
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = align) {
+        Column(Modifier.padding(pad), horizontalAlignment = if (spot == MiniSpot.BottomStart) Alignment.Start else Alignment.End) {
+            Box(Modifier.size((w + 2 * MINI_RIM).dp, (h + 2 * MINI_RIM).dp).glow(focused, 16).round(16, if (focused) Color.White else white(.16f)).padding(MINI_RIM.dp)) {
+                VideoSurface(app.player, frost = false, mini = true) { app.lastKeyAt }
+                Box(Modifier.matchParentSize().tap { app.openPicture() })
+            }
+            if (focused) Tx(tr("OK  Full screen      Hold OK  Close"), 14, color = text(.85f), modifier = Modifier.padding(top = 6.dp))
+        }
+    }
+}
+
 @Composable
 fun TopNav(app: AppState, navFocus: Int) {
     val accent = LocalAccent.current
@@ -167,7 +216,7 @@ fun TopNav(app: AppState, navFocus: Int) {
         // round glass buttons beside the clock. ◀ ▶ still run through all of them in order.
         Row(Modifier.panel(999).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             app.nav.forEachIndexed { i, (label, target) ->
-                if (target in NAV_TOOLS) return@forEachIndexed
+                if (target in NAV_TOOLS || target == Screen.Play) return@forEachIndexed
                 val focused = navFocus == i
                 val active = target == app.screen
                 Box(Modifier.tap { app.tapNav(i) }.glow(focused, 999).accentPill(active, 999).round(999, fill(focused, if (active) white(.10f) else Color.Transparent)).padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -194,6 +243,8 @@ fun TopNav(app: AppState, navFocus: Int) {
                 }
             }
             if (app.showClock) Box(Modifier.height(48.dp).panel(999).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) { Tx(formatTime(app.now), 20, 800) }
+            // The small window takes the end of the bar (see MiniPicture), as its last entry.
+            if (app.miniWindow && app.miniSpot() == MiniSpot.Bar) Spacer(Modifier.width((MINI_W + 2 * MINI_RIM).dp))
         }
     }
 }

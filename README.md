@@ -24,6 +24,7 @@ Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from 
 - Voices out of step with lips? The last button of the playback bar moves the sound, and shows what is playing and how.
 - The same button reshapes a picture that comes too thin, too wide or with black bars, and has a night sound that lifts voices and holds loud passages down.
 - Close to live (Settings › Playback): live TV catches up with what the provider is sending, to within a few seconds, so the neighbours don't cheer first.
+- Leave the picture for Football, films, series, search or settings and the channel goes on in a small window in a corner. OK on it at the end of the top bar (or ▶‖) brings it back full screen.
 
 **Movies and series**
 - Browse by poster, pick up where you stopped.
@@ -35,7 +36,7 @@ Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from 
 - National teams too: the Nations League, the Euro, the World Cup, the Africa Cup of Nations, their qualifiers, and your teams' friendlies, with the qualifying groups' tables.
 - Shown as cards (a featured match, then a row a day, with a filter for the matches being played) or as a list: your choice in Settings › Football.
 - Follow your clubs, from a match or from a league table: their matches come first, the next one waits on Home, and a card reminds you five minutes before kick-off.
-- While you watch, the score, the minute and the stats sit in the playback bar. One more click opens the timeline, the line-ups and the players' ratings.
+- While you watch, the score, the minute and the stats sit in the playback bar. One more click opens the timeline, the line-ups and the players' ratings. A match shown again the next day is recognised too, its score kept out of sight.
 - The other matches' scores over the picture, one press away.
 - League tables and top scorers, and a page for each team you follow, club or country: its place in the table or its group, its next matches, its last results.
 

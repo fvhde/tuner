@@ -263,6 +263,18 @@ then every few seconds, for as long as it takes.
   as sent, fill the screen, zoom by a third (a wide film broadcast with its bars inside a 16:9
   picture), or held to 16:9 or 4:3 for a stream that declares the wrong shape. It only changes the
   size given to the video view (`VideoSurface`); the guide's small window always shows it whole.
+- **The small window** (`MiniPicture` in `ui/Components.kt`, `AppState.miniWindow`): the screens that
+  used to stop live TV (`MINI_SCREENS`: Football, films, series and their pages, search, settings) keep
+  it in a window in a corner that screen leaves free (`miniSpot`): at the end of the top bar, where its
+  buttons move over for it; under the posters of the film and series lists (into the bar when it comes
+  down); bottom-left on a series' page, whose episodes fill the right. It is the bar's last entry (OK:
+  full screen, Back comes back; hold OK: it stops), ▶‖ brings it back from anywhere, a tap on a phone.
+  The picture is a surface laid over the interface (`setZOrderMediaOverlay`), since a panel may reach
+  under its corner: nothing can be drawn on it, so its frame is what lights up, and it steps aside for
+  what slides in over that corner (the match panel, a match's menu: `miniAside`). It has the sound once
+  the channel has been watched full screen (Back from it goes by Home, which is silent); a channel that
+  only started by itself at launch stays silent there. A film or an episode ends it: one connection.
+  Settings › Playback turns it off.
 - **Playback info** (the last button of the bar, then Playback info): format, decoder and whether it
   is the TV's chip or software, megabits arriving, buffer, dropped frames, the screen's rate. It stays
   up from channel to channel, so it is a plain pane rather than glass, which would keep reading the

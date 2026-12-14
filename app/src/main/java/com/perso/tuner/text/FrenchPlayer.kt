@@ -12,7 +12,10 @@ internal val FR_PLAYER = mapOf(
     "Nothing yet. A channel comes here when you leave it for another one. Press ◀ ▶ for a folder." to
         "Rien pour l'instant. Une chaîne arrive ici quand vous la quittez pour une autre. ◀ ▶ pour un dossier.",
     "No channels in this folder. Press ◀ ▶ for another folder." to "Aucune chaîne dans ce dossier. ◀ ▶ pour un autre dossier.",
-    "OK  Switch" to "OK  Regarder", "OK  Choose      Back  Close" to "OK  Choisir      Retour  Fermer", "◀ ▶  Folder" to "◀ ▶  Dossier", "Back  Close" to "Retour  Fermer",
+    "OK  Switch" to "OK  Regarder", "OK  Choose      Back  Close" to "OK  Choisir      Retour  Fermer",
+    "OK  Full screen      Hold OK  Close" to "OK  Plein écran      OK maintenu  Fermer", "Picture" to "Image",
+    "Small picture while browsing" to "Petite image pendant la navigation",
+    "Football, films, series, search and settings: the channel goes on in a corner. OK on it brings it back full screen." to "Football, films, séries, recherche et réglages : la chaîne continue dans un coin. OK dessus la remet en grand.", "◀ ▶  Folder" to "◀ ▶  Dossier", "Back  Close" to "Retour  Fermer",
     "◀ on the picture opens this list" to "◀ sur l'image ouvre cette liste",
     // The error card.
     "This TV can't show %s" to "Ce téléviseur ne peut pas afficher %s", "this" to "cette vidéo",
