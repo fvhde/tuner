@@ -98,13 +98,54 @@ class Glass {
      * drifting a little towards the picture behind it is just glass.
      */
     suspend fun show(by: Any, frame: Bitmap, fadeMillis: Int, steady: Boolean = false) {
+        // A new reading takes over from the one still fading in.
+        fading?.cancel()
+        fading = coroutineContext[kotlinx.coroutines.Job]
         previous = if (owner === by) current else null
         owner = by
         if (by === VIDEO) videoFrameAt = System.currentTimeMillis()
         current = frame.asImageBitmap()
-        mix.snapTo(0f)
-        mix.animateTo(1f, tween(fadeMillis, easing = if (steady) androidx.compose.animation.core.LinearEasing else FastOutSlowInEasing))
+        if (!steady) {
+            steadyOn = false
+            mix.snapTo(0f)
+            mix.animateTo(1f, tween(fadeMillis, easing = FastOutSlowInEasing))
+            return
+        }
+        // The steady fade lasts until the next reading, so it never stops. Moved at every frame, it kept the
+        // whole screen redrawing sixty times a second for a change too slow to see, which a weak TV stick
+        // feels. It moves in small steps instead, on the ticks of the clock that already moves the background
+        // (a dozen a second), so that one redraw serves both: each step a thirtieth of the way, a shift of
+        // colour no eye can catch. With Motion off, it ticks by itself, ten times a second.
+        mix.snapTo(1f)
+        steadySeconds = fadeMillis / 1000f
+        steadyFrom = time()
+        steadyOn = true
+        val start = android.os.SystemClock.uptimeMillis()
+        while (true) {
+            val elapsed = android.os.SystemClock.uptimeMillis() - start
+            if (elapsed >= fadeMillis + STEADY_STEP) break
+            if (clock == null) ownClock.floatValue = elapsed / 1000f + steadyFrom
+            delay(STEADY_STEP)
+        }
+        // Done: the panes stop following the clock until the next reading.
+        steadyOn = false
     }
+
+    private var fading: kotlinx.coroutines.Job? = null
+
+    /**
+     * The clock that moves everything that moves by itself (see TunerRoot), in seconds, while Motion is on:
+     * a steady fade follows its ticks. Null with Motion off, when the fade keeps [ownClock].
+     */
+    var clock: androidx.compose.runtime.FloatState? = null
+    private val ownClock = androidx.compose.runtime.mutableFloatStateOf(0f)
+    private var steadyOn by mutableStateOf(false)
+    private var steadyFrom = 0f
+    private var steadySeconds = 1f
+    private fun time(): Float = (clock ?: ownClock).floatValue
+
+    /** How far the frame on show has come in: read while drawing, so a steady fade redraws only on the clock's ticks. */
+    private fun progress(): Float = if (steadyOn) ((time() - steadyFrom) / steadySeconds).coerceIn(0f, 1f) else mix.value
 
     fun clear(by: Any) {
         if (owner !== by) return
@@ -124,7 +165,7 @@ class Glass {
         }
         val offset = IntOffset(-at.x.toInt(), -at.y.toInt())
         val before = previous
-        val t = mix.value
+        val t = progress()
         // Over video the blurred frame is not opaque: a little of the live picture comes through a dark
         // veil. The frame is always a few seconds old, so on a cut the panel reacts at once (through
         // the bleed) and the blur then eases over to the new scene, instead of sitting on stale colours.
@@ -156,6 +197,8 @@ class Glass {
         private const val ART_CLEAR = .08f
         const val W = 160
         const val H = 90
+        /** How often a steady fade moves (see [show]). */
+        private const val STEADY_STEP = 100L
         // Near black and neutral: a tint with a colour of its own (it used to be a blue-grey) greys out whatever is behind it.
         private val TINT = Color(0xFF05070A)
 
@@ -253,7 +296,12 @@ val LocalGlass = compositionLocalOf<Glass?> { null }
 /**
  * Feeds [glass] with blurred frames of the video for as long as the calling coroutine runs (that is,
  * while a panel is over the picture). A grab stalls drawing for its duration, so one is only made
- * once the remote has been still for [QUIET] ms, then every [PERIOD] ms for as long as it stays still.
+ * once the remote has been still for a while, then every [PERIOD] ms for as long as it stays still.
+ *
+ * The first one comes quickly ([QUIET_FIRST]): a panel that has just opened shouldn't sit plain. The
+ * others wait until the remote has rested [QUIET], so that none lands between two presses of a key
+ * the viewer is still pressing: while the focus moves the glass holds still, and drifts on after. On a
+ * device where a grab is slow (a TV stick), [QUIET_SLOW]: the same look, read less often.
  */
 suspend fun captureVideo(view: SurfaceView, glass: Glass, lastInput: () -> Long) {
     if (Build.VERSION.SDK_INT < 24) return
@@ -269,10 +317,13 @@ suspend fun captureVideo(view: SurfaceView, glass: Glass, lastInput: () -> Long)
     var n = 0
     var failures = 0
     var spent = 0L
+    // How long a grab takes here, on average over the last few.
+    var cost = 0L
     try {
         while (coroutineContext.isActive) {
+            val quiet = if (shown == null) QUIET_FIRST else if (cost > SLOW_GRAB) QUIET_SLOW else QUIET
             val quietFor = System.currentTimeMillis() - lastInput()
-            if (quietFor < QUIET) { delay(QUIET - quietFor + 10); continue }
+            if (quietFor < quiet) { delay(quiet - quietFor + 10); continue }
             val sinceGrab = System.currentTimeMillis() - lastGrab
             if (sinceGrab < PERIOD) { delay(minOf(PERIOD - sinceGrab, 150L)); continue }
             val started = System.currentTimeMillis()
@@ -302,7 +353,9 @@ suspend fun captureVideo(view: SurfaceView, glass: Glass, lastInput: () -> Long)
                 if (ok) {
                     n++
                     failures = 0
-                    spent += System.currentTimeMillis() - started
+                    val took = System.currentTimeMillis() - started
+                    cost = if (cost == 0L) took else (cost * 3 + took) / 4
+                    spent += took
                     if (n % 40 == 0) { android.util.Log.d("Glass", "video frame grab: ${spent / 40} ms on average"); spent = 0 }
                     // The first reading comes in quickly (there was only a plain tint); after that the glass never
                     // stops moving: each reading is faded in evenly over the whole time until the next one.
@@ -323,7 +376,11 @@ suspend fun captureVideo(view: SurfaceView, glass: Glass, lastInput: () -> Long)
     }
 }
 
-private const val QUIET = 500L
+private const val QUIET_FIRST = 400L
+private const val QUIET = 1500L
+private const val QUIET_SLOW = 3000L
+/** A grab that takes longer than this, on average, makes the device a slow one (see [captureVideo]). */
+private const val SLOW_GRAB = 80L
 private const val PERIOD = 3000L
 private const val FIRST_FADE = 500
 

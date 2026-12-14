@@ -100,6 +100,8 @@ fun TunerRoot(app: AppState) {
     LaunchedEffect(app.motion) {
         while (app.motion) { delay(80); clock.floatValue += .08f }
     }
+    // The glass's slow fades step on the same ticks, so that one redraw serves both.
+    SideEffect { glass.clock = if (app.motion) clock else null }
     CompositionLocalProvider(LocalGlass provides glass, LocalAccent provides accent, LocalMotion provides (if (app.motion) clock else null)) {
         Box(
             Modifier.fillMaxSize().onGloballyPositioned {

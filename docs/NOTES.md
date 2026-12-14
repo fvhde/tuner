@@ -38,6 +38,11 @@ schedule, and the first sessions are slower. `./gradlew testDebugUnitTest` runs 
   for ~200 ms on a mid-range TV, so it only happens every 3 s while the remote is still; to hide
   that the copy is old, the glass lets ~14 % of the live picture through and cross-fades slowly.
   Settings › Appearance › Panel style switches back to solid panels.
+  Kept light for weak TV sticks without changing the look: the slow cross-fade, which never stops,
+  moves in small steps on the ticks of the background's own clock (a dozen a second; ten of its own
+  with Motion off) instead of at every frame. Idle on Home over live TV a phone went from 120 frames
+  a second to 13. A panel just opened gets its first frame after 0.4 s; the next ones wait until the
+  remote has been still 1.5 s (3 s where a grab takes over 80 ms), so none lands between two presses.
 - The background painted where no picture plays is chosen in Settings › Appearance: six styles
   (Glow, Aurora, Gradient, Horizon, Plain, Black) and a colour, Automatic or one of seven for every
   screen. They are drawn once at thumbnail size and cached (`artBitmap` in `ui/Theme`).
