@@ -32,11 +32,12 @@ Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from 
 
 **Football**
 - Yesterday's, today's and tomorrow's matches of the five big leagues, the Champions League and the Europa League, each with the channel showing it.
+- National teams too: the Nations League, the Euro, the World Cup, the Africa Cup of Nations, their qualifiers, and your teams' friendlies, with the qualifying groups' tables.
 - Shown as cards (a featured match, then a row a day, with a filter for the matches being played) or as a list: your choice in Settings › Football.
 - Follow your clubs, from a match or from a league table: their matches come first, the next one waits on Home, and a card reminds you five minutes before kick-off.
 - While you watch, the score, the minute and the stats sit in the playback bar. One more click opens the timeline, the line-ups and the players' ratings.
 - The other matches' scores over the picture, one press away.
-- League tables and top scorers, and a page for each club you follow: its place in the table, its next matches, its last results.
+- League tables and top scorers, and a page for each team you follow, club or country: its place in the table or its group, its next matches, its last results.
 
 **Easy on the eyes**
 Frosted-glass panels, and a background that takes its colours from what you are looking at: a film's poster, the two clubs of a match. Settings › Appearance has other backgrounds and turns the effects off.
@@ -75,4 +76,4 @@ When a new version is out, Tuner tells you and Settings › About installs it. N
 
 ## Thanks
 
-Match data comes from [API-Football](https://www.api-football.com) and [football-data.org](https://www.football-data.org). The typeface is [Manrope](https://manropefont.com), and the extra sound and picture formats come from the [NextLib](https://github.com/anilbeesetti/nextlib) build of FFmpeg for Media3.
+Match data comes from [API-Football](https://www.api-football.com) and [football-data.org](https://www.football-data.org); national teams' groups and pages from ESPN's public scores feed. The typeface is [Manrope](https://manropefont.com), and the extra sound and picture formats come from the [NextLib](https://github.com/anilbeesetti/nextlib) build of FFmpeg for Media3.

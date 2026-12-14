@@ -109,6 +109,10 @@ data class TableRow(
     val position: Int, val team: Team, val played: Int, val won: Int, val draw: Int, val lost: Int, val goalsFor: Int, val goalsAgainst: Int, val points: Int,
     /** The club's name in full ("Olympique de Marseille"; [team] has the short one), for recognising it under either. */
     val fullName: String = team.name,
+    /** The group the line belongs to ("F", "A1"), in a competition played in groups; empty in a league. */
+    val group: String = "",
+    /** Read from ESPN (a national team's group): [team] has ESPN's number, not the scores service's. */
+    val espn: Boolean = false,
 )
 data class ScorerRow(val name: String, val team: Team, val goals: Int, val assists: Int, val penalties: Int, val played: Int)
 
@@ -138,11 +142,11 @@ fun parseScorers(root: JsonObject): List<ScorerRow> = root.arr("scorers").mapNot
     )
 }
 
-/** The competitions the hub follows, by API-Football league id, in display order. */
-val COMPETITIONS = linkedMapOf(
+/** The competitions the hub follows, by API-Football league id, in display order: the clubs', then the national teams' ([NATIONAL]). */
+val COMPETITIONS: Map<Int, String> = linkedMapOf(
     2 to "Champions League", 3 to "Europa League",
     39 to "Premier League", 140 to "La Liga", 135 to "Serie A", 78 to "Bundesliga", 61 to "Ligue 1",
-)
+).apply { NATIONAL.forEach { put(it.api, it.name) } }
 
 // ------------------------------------------------------------------ reading API-Football
 
@@ -165,7 +169,8 @@ fun parseFixture(o: JsonObject): Fixture? {
     return Fixture(
         id = f.int("id") ?: return null,
         leagueId = league?.int("id") ?: 0,
-        league = league?.str("name").orEmpty(),
+        // The national teams' competitions under the hub's short names ("Euro qualifiers", not "Euro Championship - Qualification"): the screens translate them.
+        league = NATIONAL.firstOrNull { it.api == league?.int("id") }?.name ?: league?.str("name").orEmpty(),
         round = league?.str("round")?.replace("Regular Season - ", "Matchday "),
         kickoff = (f.str("timestamp")?.toLongOrNull() ?: return null) * 1000,
         status = status?.str("short") ?: "NS",
@@ -365,7 +370,7 @@ private fun phase(status: String) = when (status) { "1H" -> 1; "HT" -> 2; "2H" -
 // ------------------------------------------------------------------ scores from football-data.org
 
 /** football-data.org's codes for the competitions it shares with the hub, and API-Football's ids for them. */
-val SCORE_LEAGUES = mapOf("FL1" to 61, "PL" to 39, "PD" to 140, "SA" to 135, "BL1" to 78, "CL" to 2)
+val SCORE_LEAGUES = mapOf("FL1" to 61, "PL" to 39, "PD" to 140, "SA" to 135, "BL1" to 78, "CL" to 2, "WC" to 1, "EC" to 4)
 
 /** One match as football-data.org lists it: where it stands and the score, nothing else. [status] is in API-Football's codes. */
 data class ScoreLine(
@@ -374,8 +379,10 @@ data class ScoreLine(
     /** The service's own number for the match, and what is needed to show it when API-Football has nothing to say. */
     val id: Int = 0, val homeName: String = home, val awayName: String = away, val homeCrest: String? = null, val awayCrest: String? = null,
     val matchday: Int? = null,
-    /** The service's own numbers for the two clubs, and its code for the competition ("FL1"). */
+    /** The service's own numbers for the two clubs, and its code for the competition ("FL1"; ESPN's "caf.nations_qual" for a national team's match). */
     val homeId: Int = 0, val awayId: Int = 0, val code: String = "",
+    /** The competition's name as the service gives it, for one the hub doesn't follow (see [competitionName]). */
+    val league: String = "",
 )
 
 /**
@@ -385,7 +392,7 @@ data class ScoreLine(
 fun fixtureOf(s: ScoreLine): Fixture {
     val started = s.status != "NS" && s.status !in OFF_CODES
     return Fixture(
-        id = -s.id, leagueId = s.leagueId, league = COMPETITIONS[s.leagueId].orEmpty(), round = s.matchday?.let { "Matchday $it" },
+        id = -s.id, leagueId = s.leagueId, league = COMPETITIONS[s.leagueId] ?: s.league, round = s.matchday?.let { "Matchday $it" },
         kickoff = s.kickoff, status = s.status, elapsed = s.minute, home = Team(-1, s.homeName, s.homeCrest), away = Team(-2, s.awayName, s.awayCrest),
         homeGoals = s.homeGoals.takeIf { started }, awayGoals = s.awayGoals.takeIf { started },
     )
@@ -454,6 +461,9 @@ data class FavouriteTeam(
     val id: Int, val name: String, val logo: String? = null, val alias: String = "",
     /** The scores service's number for the club, once known: its page (coming matches, results) is asked for by it. */
     val fd: Int = 0,
+    /** A national team: its page and its next match come from ESPN, under ESPN's number for it ([espn], once known). */
+    val national: Boolean = false,
+    val espn: Int = 0,
 )
 
 /** A reminder the viewer asked for ([on]) or declined (a followed club's match is reminded of by default). */
@@ -466,8 +476,9 @@ fun decodeReminders(text: String): List<Reminder> = runCatching { plainJson.deco
 fun encodeFavourites(list: List<FavouriteTeam>): String = plainJson.encodeToString(list)
 fun decodeFavourites(text: String): List<FavouriteTeam> = runCatching { plainJson.decodeFromString<List<FavouriteTeam>>(text) }.getOrDefault(emptyList())
 
-/** Two spellings of one club, apart from the filler words ("FC", "AC"…). */
-fun sameClub(a: String, b: String): Boolean = clubWords(a).let { it.isNotEmpty() && it == clubWords(b) }
+/** Two spellings of one club, apart from the filler words ("FC", "AC"…); or of one country ("Turkey", "Türkiye"). */
+fun sameClub(a: String, b: String): Boolean =
+    clubWords(a).let { it.isNotEmpty() && it == clubWords(b) } || countryOf(a)?.let { it == countryOf(b) } == true
 
 /** True when [fav] goes by [name]: its own name or the one learnt from the other service. */
 fun namedLike(fav: FavouriteTeam, name: String): Boolean =
@@ -557,29 +568,33 @@ private val GENERIC = setOf(
     "de", "del", "la", "le", "les", "the", "and", "calcio", "football", "town", "rovers", "wanderers", "hotspur", "albion",
 )
 
-/** The terms that, found in a programme's text, mean it is about [team]. */
+/** The terms that, found in a programme's text, mean it is about [team]. A country's team: all the spellings of the country ("germany", "allemagne"). */
 fun teamTerms(team: String): List<String> {
     val name = plain(team)
     ALIASES[name]?.let { return it }
+    countryOf(team)?.let { return countryNames(it) }
     val words = name.split(' ').filter { it.length >= 4 && it !in GENERIC && !it.all(Char::isDigit) }
     return words.ifEmpty { listOf(name) }
 }
 
-private fun hasTerm(text: String, term: String): Boolean {
+private fun hasTerm(text: String, term: String, stems: Boolean = true): Boolean {
     var i = text.indexOf(term)
     while (i >= 0) {
         val startsWord = i == 0 || text[i - 1] == ' '
         val end = i + term.length
         val endsWord = end == text.length || text[end] == ' '
         // Long terms may be word stems; short ones ("om", "city", "roma") must be the whole word.
-        if (startsWord && (endsWord || term.length >= 5)) return true
+        if (startsWord && (endsWord || (stems && term.length >= 5))) return true
         i = text.indexOf(term, i + 1)
     }
     return false
 }
 
-/** [plainText] must already be [plain]. */
-fun mentions(plainText: String, team: String): Boolean = teamTerms(team).any { hasTerm(plainText, it) }
+/** [plainText] must already be [plain]. A country is named in full: "niger" is not the start of "nigeria". */
+fun mentions(plainText: String, team: String): Boolean {
+    val country = countryOf(team) != null && plain(team) !in ALIASES
+    return teamTerms(team).any { hasTerm(plainText, it, stems = !country) }
+}
 
 /** True when [p] can be the live coverage of a match kicking off at [kickoff]: it must span most of the game. */
 fun spansMatch(start: Long, end: Long, kickoff: Long): Boolean =
@@ -895,10 +910,11 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
     /** True when one of the followed clubs plays in [f]. */
     fun ours(f: Fixture): Boolean = favourites.isNotEmpty() && (isFavourite(f.home) || isFavourite(f.away))
 
-    /** Follows [t], or stops following it. True when it is followed from now on. */
-    fun toggleFavourite(t: Team): Boolean {
+    /** Follows [t], or stops following it ([national]: a national team, picked from one of its matches). True when it is followed from now on. */
+    fun toggleFavourite(t: Team, national: Boolean = false): Boolean {
         val had = favourites.filter { isTeam(it, t) }
-        keepFavourites(if (had.isNotEmpty()) favourites - had.toSet() else favourites + FavouriteTeam(t.id, t.name, t.logo))
+        keepFavourites(if (had.isNotEmpty()) favourites - had.toSet() else favourites + FavouriteTeam(t.id, t.name, t.logo, national = national))
+        if (had.isEmpty() && national) aheadAt = 0
         return had.isEmpty()
     }
 
@@ -913,7 +929,9 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
      */
     fun toggleFavourite(row: TableRow): Boolean {
         val had = favourites.filter { namedLike(it, row.team.name) || namedLike(it, row.fullName) }
-        keepFavourites(if (had.isNotEmpty()) favourites - had.toSet() else favourites + FavouriteTeam(0, row.team.name, row.team.logo, alias = row.fullName, fd = row.team.id))
+        val picked = if (row.espn) FavouriteTeam(0, row.team.name, row.team.logo, national = true, espn = row.team.id)
+            else FavouriteTeam(0, row.team.name, row.team.logo, alias = row.fullName, fd = row.team.id)
+        keepFavourites(if (had.isNotEmpty()) favourites - had.toSet() else favourites + picked)
         if (had.isEmpty()) aheadAt = 0 // its coming matches are worth a look now
         return had.isEmpty()
     }
@@ -950,8 +968,29 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         return 0
     }
 
-    /** The club's line in its league's table, with the league's code, among the tables read so far. */
+    /** ESPN's number for the national team [fav], 0 until it is known: the one kept with it, else found by name in ESPN's list of national teams. */
+    fun espnId(fav: FavouriteTeam): Int {
+        if (fav.espn > 0) return fav.espn
+        espnTeams.firstOrNull { sameClub(it.name, fav.name) || (fav.alias.isNotEmpty() && sameClub(it.name, fav.alias)) }?.let { return it.id }
+        return 0
+    }
+
+    /**
+     * The key of [fav]'s page in [clubMatches]: the scores service's number for a club, minus ESPN's for a
+     * national team (the two services' numbers would otherwise meet); 0 while it isn't known.
+     */
+    fun pageId(fav: FavouriteTeam): Int = if (fav.national) -espnId(fav) else scoresId(fav)
+
+    /** The club's line in its league's table, with the league's code, among the tables read so far; a national team's, in its group. */
     fun standing(fav: FavouriteTeam): Pair<String, TableRow>? {
+        if (fav.national) {
+            val id = espnId(fav)
+            if (id <= 0) return null
+            // Its group in the competition of its next match when that one has tables, else the first that has it.
+            val next = clubMatches[-id]?.firstOrNull { it.status == "NS" && it.kickoff > System.currentTimeMillis() }?.code
+            return NATIONAL_TABLES.map { it.first }.sortedBy { if (it == next) 0 else 1 }
+                .firstNotNullOfOrNull { code -> tables[code]?.firstOrNull { it.espn && it.team.id == id }?.let { code to it } }
+        }
         val id = scoresId(fav)
         if (id <= 0) return null
         // Its own league rather than the Champions League's table, when both are in hand.
@@ -963,6 +1002,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
      * limit), kept for half an hour in memory and on disk. Its league's table is asked for too, for its place in it.
      */
     fun loadClub(fav: FavouriteTeam) {
+        if (fav.national) return loadNational(fav)
         val id = scoresId(fav)
         if (!hasTablesKey) return
         if (id <= 0) {
@@ -1014,8 +1054,10 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
      */
     private suspend fun lookAhead() {
         val now = System.currentTimeMillis()
-        if (!hasTablesKey || favourites.isEmpty() || now - aheadAt < 6 * HOUR) return
+        if (favourites.isEmpty() || now - aheadAt < 6 * HOUR) return
         aheadAt = now
+        nationalAhead(now)
+        if (!hasTablesKey) return
         try {
             ahead = withContext(Dispatchers.IO) {
                 val file = File(cacheDir, "football-ahead.json")
@@ -1038,6 +1080,96 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
     private fun keepFavourites(list: List<FavouriteTeam>) {
         favourites = list
         repo.prefs.favouriteTeams = encodeFavourites(list)
+        // A followed team's friendlies are shown, the others' aren't.
+        publish()
+    }
+
+    // ---------------------------------------------------------------- national teams (ESPN's public feed)
+
+    /** ESPN's national teams (number, name, flag): one request, kept a month. */
+    private var espnTeams by mutableStateOf(emptyList<Team>())
+    private var espnTeamsAt = 0L
+
+    /** The followed national teams' coming matches, as ESPN lists them: Home learns of the next one weeks ahead. */
+    private var aheadNational by mutableStateOf(emptyList<ScoreLine>())
+
+    /** An answer of ESPN's feed: from disk while younger than [life], else asked (no key, no daily limit) and kept. */
+    private fun espn(path: String, file: String, life: Long): JsonObject {
+        val f = File(cacheDir, file)
+        if (f.exists() && System.currentTimeMillis() - f.lastModified() < life) runCatching { return json.parseToJsonElement(f.readText()) as JsonObject }
+        val request = Request.Builder().url("https://site.api.espn.com/apis/$path").header("User-Agent", "Mozilla/5.0 (Linux; Android TV) Tuner").build()
+        return try {
+            repo.http.newCall(request).execute().use { res ->
+                if (!res.isSuccessful) throw ProviderException(tr("ESPN answered HTTP %d", res.code))
+                val text = res.body?.string().orEmpty()
+                (json.parseToJsonElement(text) as JsonObject).also { f.writeText(text) }
+            }
+        } catch (e: IOException) {
+            // Out of reach: an old answer beats none.
+            if (f.exists()) json.parseToJsonElement(f.readText()) as JsonObject else throw ProviderException(tr("Can't reach ESPN"))
+        }
+    }
+
+    /** Reads ESPN's list of national teams, unless it is in hand: the friendlies' list holds them all. */
+    private suspend fun loadEspnTeams() {
+        val now = System.currentTimeMillis()
+        if (espnTeams.isNotEmpty() || now - espnTeamsAt < 10 * MINUTE) return
+        espnTeamsAt = now
+        val teams = withContext(Dispatchers.IO) { runCatching { parseEspnTeams(espn("site/v2/sports/soccer/fifa.friendly/teams?limit=400", "football-espn-teams.json", 30 * DAY)) }.getOrNull() }
+        if (!teams.isNullOrEmpty()) espnTeams = teams
+    }
+
+    /** ESPN's numbers for the followed national teams, learnt and kept once found. */
+    private suspend fun nationalIds(): List<Int> {
+        if (favourites.none { it.national }) return emptyList()
+        if (favourites.any { it.national && it.espn <= 0 }) {
+            loadEspnTeams()
+            val known = favourites.map { if (it.national && it.espn <= 0) it.copy(espn = espnId(it)) else it }
+            if (known != favourites) keepFavourites(known)
+        }
+        return favourites.filter { it.national && it.espn > 0 }.map { it.espn }
+    }
+
+    /** The followed national teams' coming matches: one request each to ESPN, kept six hours, made with [lookAhead]. */
+    private suspend fun nationalAhead(now: Long) {
+        val ids = nationalIds()
+        aheadNational = withContext(Dispatchers.IO) {
+            ids.flatMap { id ->
+                runCatching { parseEspnSchedule(espn("site/v2/sports/soccer/all/teams/$id/schedule?fixture=true", "football-espn-next-$id.json", 6 * HOUR)) }.getOrDefault(emptyList())
+            }.filter { it.kickoff > now - 3 * HOUR }.distinctBy { it.id }
+        }
+    }
+
+    /**
+     * A followed national team's page: its season's results and its coming matches (two requests to ESPN,
+     * kept half an hour), and the group tables it may be in, for its place.
+     */
+    private fun loadNational(fav: FavouriteTeam) {
+        scope.launch {
+            if (fav.espn <= 0 && espnId(fav) <= 0) loadEspnTeams()
+            val id = espnId(fav)
+            if (id <= 0) {
+                clubError = if (espnTeams.isEmpty()) tr("Can't reach ESPN") else tr("%s isn't in ESPN's list of national teams, so it has no page here.", fav.name)
+                return@launch
+            }
+            if (fav.espn != id) keepFavourites(favourites.map { if (it == fav) it.copy(espn = id) else it })
+            NATIONAL_TABLES.forEach { loadTable(it.first) }
+            val now = System.currentTimeMillis()
+            if (now - (clubLoadedAt[-id] ?: 0) < 30 * MINUTE) return@launch
+            clubLoadedAt[-id] = now
+            try {
+                clubMatches[-id] = withContext(Dispatchers.IO) {
+                    val played = parseEspnSchedule(espn("site/v2/sports/soccer/all/teams/$id/schedule", "football-espn-team-$id.json", 30 * MINUTE))
+                    val coming = parseEspnSchedule(espn("site/v2/sports/soccer/all/teams/$id/schedule?fixture=true", "football-espn-next-$id.json", 30 * MINUTE))
+                    (played + coming).distinctBy { it.id }.sortedBy { it.kickoff }
+                }
+                clubError = null
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                clubLoadedAt.remove(-id)
+                clubError = e.message ?: e.javaClass.simpleName
+            }
+        }
     }
 
     /** Ties a followed club's two identities together, once both services list one of its matches ([f] and [line] are the same match). */
@@ -1066,7 +1198,10 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         val known = fixtures.filter { ours(it) && !it.settled && now < it.kickoff + 200 * MINUTE }
         known.filter { inPlay(it, now) }.minByOrNull { it.kickoff }?.let { return it }
         known.minByOrNull { it.kickoff }?.let { return it }
-        return (lines.asSequence() + ahead.asSequence()).filter { it.status == "NS" && it.kickoff > now && oursLine(it) }.minByOrNull { it.kickoff }?.let(::fixtureOf)
+        val followed = favourites.filter { it.national && it.espn > 0 }.mapTo(HashSet()) { it.espn }
+        val national = aheadNational.asSequence().filter { it.homeId in followed || it.awayId in followed }
+        return (lines.asSequence() + ahead.asSequence()).filter { oursLine(it) }.plus(national)
+            .filter { it.status == "NS" && it.kickoff > now }.minByOrNull { it.kickoff }?.let(::fixtureOf)
     }
 
     private fun utcDay(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
@@ -1216,9 +1351,11 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         // Whatever the reason, never twice in ten minutes for the same day.
         if (now - (dayAsked[date] ?: 0) < 10 * MINUTE) return held?.list ?: throw ProviderException(dayError[date] ?: tr("Fixtures couldn't be loaded"))
         dayAsked[date] = now
+        val favs = favourites
         return try {
             val list = withContext(Dispatchers.IO) {
-                parseFixtures(call("fixtures", "date" to date, "timezone" to TimeZone.getDefault().id)).also { list ->
+                // Friendlies: dozens in each international break, kept only for a followed team (nor do the others ask for their results).
+                parseFixtures(call("fixtures", "date" to date, "timezone" to TimeZone.getDefault().id)).filter { keeps(it, favs) }.also { list ->
                     file.writeText(json.encodeToString(list))
                     cacheDir.listFiles { f -> OLD_FILES.any { f.name.startsWith(it) } && f.lastModified() < System.currentTimeMillis() - 3 * DAY }?.forEach { it.delete() }
                 }
@@ -1238,8 +1375,13 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
 
     /** Puts the days on screen together, in kick-off order. */
     private fun publish() {
-        fixtures = shownDays.flatMap { days[it]?.list.orEmpty() }.distinctBy { it.id }.sortedBy { it.kickoff }
+        val favs = favourites
+        fixtures = shownDays.flatMap { days[it]?.list.orEmpty() }.filter { keeps(it, favs) }.distinctBy { it.id }.sortedBy { it.kickoff }
     }
+
+    /** Every match of the followed competitions is shown, except the friendlies of teams nobody follows. */
+    private fun keeps(f: Fixture, favs: List<FavouriteTeam>): Boolean =
+        f.leagueId != FRIENDLIES || favs.any { isTeam(it, f.home) || isTeam(it, f.away) }
 
     /** Takes a fresher reading of some matches into the lists on screen. Returns the days that changed. */
     private fun absorb(fresh: List<Fixture>): List<String> {
@@ -1410,8 +1552,26 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
 
     // ---------------------------------------------------------------- tables and scorers (football-data.org)
 
-    fun loadTable(code: String) = loadFromFootballData(code, scorers = false)
-    fun loadScorers(code: String) = loadFromFootballData(code, scorers = true)
+    fun loadTable(code: String) = if (isEspnCode(code)) loadEspnTable(code) else loadFromFootballData(code, scorers = false)
+    fun loadScorers(code: String) { if (!isEspnCode(code)) loadFromFootballData(code, scorers = true) }
+
+    /** A national teams' competition's group tables, from ESPN (no key, no daily limit): kept half an hour. */
+    private fun loadEspnTable(slug: String) {
+        val key = "espn-$slug"
+        val now = System.currentTimeMillis()
+        if (now - (tablesLoadedAt[key] ?: 0) < 30 * MINUTE) return
+        tablesLoadedAt[key] = now
+        scope.launch {
+            try {
+                tables[slug] = withContext(Dispatchers.IO) { parseEspnStandings(espn("v2/sports/soccer/$slug/standings", "football-espn-standings-$slug.json", 30 * MINUTE)) }
+                tablesError = null
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                tablesLoadedAt.remove(key)
+                tablesError = e.message ?: e.javaClass.simpleName
+            }
+        }
+    }
 
     /** No daily limit here (ten requests a minute), but tables only change after matches: kept on disk for hours. */
     private fun loadFromFootballData(code: String, scorers: Boolean) {
@@ -1707,7 +1867,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         fixtures = emptyList(); channels = emptyMap(); announced = emptyMap(); byGuideId = emptyMap(); byChannel = emptyMap()
         found = emptyMap(); scannedFor = emptySet(); scannedAt = 0; listings = emptyList(); listingsAt = 0
         snapshots.clear(); detailAsked.clear(); fullAt.clear(); previews.clear(); previewAsked.clear(); error = null; remaining = null
-        days.clear(); dayAsked.clear(); dayError.clear(); apiAt.clear(); apiLive.clear(); marks.clear(); scoreCovered = emptySet(); scoresAt = 0; scheduleAt = 0; lines = emptyList(); ahead = emptyList(); aheadAt = 0; aliases.clear(); shownDays = emptyList(); ended.clear(); liveAt = 0; matchedFor = null; matched = false; listingsTried = 0; scanTried = 0
+        days.clear(); dayAsked.clear(); dayError.clear(); apiAt.clear(); apiLive.clear(); marks.clear(); scoreCovered = emptySet(); scoresAt = 0; scheduleAt = 0; lines = emptyList(); ahead = emptyList(); aheadAt = 0; aheadNational = emptyList(); aliases.clear(); shownDays = emptyList(); ended.clear(); liveAt = 0; matchedFor = null; matched = false; listingsTried = 0; scanTried = 0
         cacheDir.listFiles { f -> f.name.startsWith("football-") }?.forEach { it.delete() }
     }
 

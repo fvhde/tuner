@@ -13,6 +13,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -65,7 +69,7 @@ import com.perso.tuner.data.Fixture
 import com.perso.tuner.data.Lineup
 import com.perso.tuner.data.MatchDetail
 import com.perso.tuner.data.MatchEvent
-import com.perso.tuner.data.TABLE_COMPETITIONS
+import com.perso.tuner.data.competitionName
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.perso.tuner.data.Team
 import com.perso.tuner.data.roundName
@@ -470,16 +474,18 @@ private fun ClubsTab(app: AppState, st: FootballState) {
     val fb = app.football
     val favs = fb.favourites
     val fav = app.clubInFocus()
-    if (!fb.hasTablesKey || fav == null) {
+    // A national team's page comes from ESPN and needs no key.
+    if (fav == null || (!fb.hasTablesKey && !fav.national)) {
         Tx(
-            if (!fb.hasTablesKey) tr("A team's page comes from football-data.org, with a second free key. Enter it in Settings › Football › football-data.org key.")
+            if (fav != null || !fb.hasTablesKey) tr("A team's page comes from football-data.org, with a second free key. Enter it in Settings › Football › football-data.org key.")
             else tr("No team followed yet. Press OK on a team in Tables; or ▶ on a match, then ▲ to reach its two teams."),
             17, color = text(.88f), maxLines = 4, lineHeight = 1.5f, modifier = Modifier.padding(12.dp),
         )
         return
     }
     val at = favs.indexOf(fav)
-    val id = fb.scoresId(fav)
+    val id = fb.pageId(fav)
+    val team = kotlin.math.abs(id)
     // Asked again when its number at the scores service is found (the tables it is looked up in arrive one by one).
     LaunchedEffect(fav.name, id, fb.tables.size) { fb.loadClub(fav) }
     Row(Modifier.padding(start = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -499,7 +505,8 @@ private fun ClubsTab(app: AppState, st: FootballState) {
     Row(Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Tx(
             standing?.let { (code, r) ->
-                tr("%s · %s place · %d pts", tr(TABLE_COMPETITIONS.firstOrNull { it.first == code }?.second ?: code), ordinal(r.position), r.points) + "  ·  " + tr("%d W  %d D  %d L", r.won, r.draw, r.lost)
+                val where = listOfNotNull(tr(competitionName(code)), r.group.takeIf { it.isNotEmpty() }?.let { tr("Group %s", it) }).joinToString(" · ")
+                tr("%s · %s place · %d pts", where, ordinal(r.position), r.points) + "  ·  " + tr("%d W  %d D  %d L", r.won, r.draw, r.lost)
             }.orEmpty(),
             16, 700, text(.9f),
         )
@@ -517,12 +524,12 @@ private fun ClubsTab(app: AppState, st: FootballState) {
                     val m = line.line
                     Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Tx(formatDay(m.kickoff).replaceFirstChar { it.uppercase() }, 15, 700, modifier = Modifier.width(120.dp))
-                        Tx(tr(TABLE_COMPETITIONS.firstOrNull { it.first == m.code }?.second ?: m.code), 15, color = LocalSub.current, modifier = Modifier.width(170.dp))
-                        Tx(m.homeName, 17, if (m.homeId == id) 800 else 600, modifier = Modifier.weight(1f), align = TextAlign.End)
+                        Tx(tr(competitionName(m.code, m.league)), 15, color = LocalSub.current, modifier = Modifier.width(170.dp))
+                        Tx(m.homeName, 17, if (m.homeId == team) 800 else 600, modifier = Modifier.weight(1f), align = TextAlign.End)
                         Crest(Team(0, m.homeName, m.homeCrest), 26)
                         Tx(if (line.result != null) "${m.homeGoals} – ${m.awayGoals}" else formatTime(m.kickoff), 17, 800, modifier = Modifier.width(66.dp), align = TextAlign.Center)
                         Crest(Team(0, m.awayName, m.awayCrest), 26)
-                        Tx(m.awayName, 17, if (m.awayId == id) 800 else 600, modifier = Modifier.weight(1f))
+                        Tx(m.awayName, 17, if (m.awayId == team) 800 else 600, modifier = Modifier.weight(1f))
                         Box(Modifier.width(34.dp), contentAlignment = Alignment.CenterEnd) { line.result?.let { ResultPills(it.toString()) } }
                     }
                 }
@@ -542,13 +549,21 @@ private fun TablesTab(app: AppState, st: FootballState) {
         )
         return
     }
-    val comp = st.comp.coerceIn(0, TABLE_COMPETITIONS.size - 1)
-    val code = TABLE_COMPETITIONS[comp].first
+    val comps = app.hubCompetitions()
+    val comp = st.comp.coerceIn(0, comps.size - 1)
+    val code = comps[comp].first
     LaunchedEffect(st.tab, code) { if (st.tab == 1) fb.loadTable(code) else fb.loadScorers(code) }
-    Row(Modifier.padding(start = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        TABLE_COMPETITIONS.forEachIndexed { i, (_, name) ->
+    // More pills than fit once the national teams' groups follow the leagues: the row slides to keep the chosen one in view.
+    val pills = rememberScrollState()
+    val starts = remember { HashMap<Int, Int>() }
+    LaunchedEffect(comp, comps.size) { starts[comp]?.let { pills.animateScrollTo((it - 120).coerceAtLeast(0)) } }
+    Row(Modifier.fillMaxWidth().horizontalScroll(pills).padding(start = 4.dp, bottom = 8.dp, end = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        comps.forEachIndexed { i, (_, name) ->
             val on = st.z == "comp" && comp == i
-            Box(Modifier.tap { app.tapHubCompetition(i) }.glow(on, 999).accentPill(comp == i, 999).round(999, fill(on, if (comp == i) white(.10f) else white(.06f))).padding(horizontal = 14.dp, vertical = 8.dp)) { Tx(tr(name), 16, 700, onFill(on)) }
+            Box(
+                Modifier.onGloballyPositioned { starts[i] = it.positionInParent().x.toInt() }.tap { app.tapHubCompetition(i) }.glow(on, 999).accentPill(comp == i, 999)
+                    .round(999, fill(on, if (comp == i) white(.10f) else white(.06f))).padding(horizontal = 14.dp, vertical = 8.dp),
+            ) { Tx(tr(name), 16, 700, onFill(on)) }
         }
     }
     @Composable
@@ -556,7 +571,10 @@ private fun TablesTab(app: AppState, st: FootballState) {
         Tx(text, if (head) 14 else 16, if (bold || head) 800 else 600, if (head) text(.75f) else LocalFg.current, Modifier.width(width.dp), align = TextAlign.Center, spacing = if (head) .04f else 0f)
     if (st.tab == 1) {
         val rows = fb.tables[code]
+        // A competition played in groups (the national teams'): a column for the group, and a line between two groups.
+        val groups = rows?.any { it.group.isNotEmpty() } == true
         Row(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (groups) Cell(tr("GROUP"), 84, head = true)
             Cell("#", 40, head = true); Spacer(Modifier.width(38.dp)); Tx(tr("TEAM"), 14, 800, text(.75f), Modifier.weight(1f), spacing = .04f)
             // Played, won, drawn, lost: one letter each, and not the same letters in French ("P" is a match lost there).
             Cell(trc("table", "P"), 56, head = true); Cell(trc("table", "W"), 56, head = true); Cell(trc("table", "D"), 56, head = true); Cell(trc("table", "L"), 56, head = true)
@@ -564,10 +582,18 @@ private fun TablesTab(app: AppState, st: FootballState) {
         }
         if (rows == null) Tx(fb.tablesError ?: tr("Loading the table…"), 17, color = text(.85f), modifier = Modifier.padding(14.dp))
         else key(code) {
-            SlidingList(rows.size, st.row, 9, 42, gap = 4, lead = 4, cursor = st.z == "table", onTap = { app.foot = st.copy(z = "table", row = it) }, onDrag = { app.foot = st.copy(z = "table", row = it) }) { i, focused ->
+            // Until the focus comes into the table, it shows the followed team's part of it (its group, in a table of fourteen).
+            val shown = if (st.z == "table") st.row else app.followedRow(code)
+            SlidingList(rows.size, shown, 9, 42, gap = 4, lead = 4, cursor = st.z == "table", onTap = { app.foot = st.copy(z = "table", row = it) }, onDrag = { app.foot = st.copy(z = "table", row = it) }) { i, focused ->
                 val r = rows[i]
+                val newGroup = groups && i > 0 && rows[i - 1].group != r.group
                 Tint(focused) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.fillMaxSize().then(if (newGroup) Modifier.drawBehind { drawLine(white(.16f), Offset(0f, -2.dp.toPx()), Offset(size.width, -2.dp.toPx()), 1.dp.toPx()) } else Modifier)
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (groups) Cell(r.group.takeIf { i == 0 || newGroup }.orEmpty(), 84, bold = true)
                         Cell(r.position.toString(), 40, bold = true)
                         Box(Modifier.width(38.dp)) { Crest(r.team, 26) }
                         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

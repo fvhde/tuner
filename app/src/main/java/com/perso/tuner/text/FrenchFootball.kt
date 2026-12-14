@@ -111,4 +111,11 @@ internal val FR_FOOTBALL: Map<String, String> = mapOf(
     "%d day list" to "%d liste du jour", "%d day lists" to "%d listes du jour",
     "%d look at the live scores" to "%d relevé des scores en direct", "%d looks at the live scores" to "%d relevés des scores en direct",
     "%d match reading" to "%d détail de match", "%d match readings" to "%d détails de match", "%d form guide" to "%d état de forme", "%d form guides" to "%d états de forme",
+    // National teams: the competitions' short names (see NATIONAL), their groups, and ESPN, where their tables and pages come from.
+    "Nations League" to "Ligue des nations", "Euro qualifiers" to "Qualif. Euro", "AFCON qualifiers" to "Qualif. CAN",
+    "World Cup qualifiers · Europe" to "Qualif. Coupe du monde · Europe", "World Cup qualifiers · Africa" to "Qualif. Coupe du monde · Afrique",
+    "World Cup" to "Coupe du monde", "Euro" to "Euro", "AFCON" to "CAN", "Friendly" to "Match amical",
+    "Group %s" to "Groupe %s", "GROUP" to "GROUPE",
+    "ESPN answered HTTP %d" to "ESPN a répondu HTTP %d", "Can't reach ESPN" to "ESPN ne répond pas",
+    "%s isn't in ESPN's list of national teams, so it has no page here." to "%s n'est pas dans la liste des sélections d'ESPN : pas de page pour elle ici.",
 )

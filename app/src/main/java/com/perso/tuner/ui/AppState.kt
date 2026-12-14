@@ -13,6 +13,8 @@ import com.perso.tuner.data.Epg
 import com.perso.tuner.data.Fixture
 import com.perso.tuner.data.FolderRef
 import com.perso.tuner.data.Football
+import com.perso.tuner.data.NATIONAL_IDS
+import com.perso.tuner.data.NATIONAL_TABLES
 import com.perso.tuner.data.TABLE_COMPETITIONS
 import com.perso.tuner.data.Playlist
 import com.perso.tuner.data.Prog
@@ -1425,9 +1427,21 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         return true
     }
 
+    /**
+     * The competitions of the Tables or Top scorers tab: the leagues, then (Tables only) the national teams'
+     * groups, which come from ESPN and have no scorers there.
+     */
+    fun hubCompetitions(): List<Pair<String, String>> = if (foot.tab == 1) TABLE_COMPETITIONS + NATIONAL_TABLES else TABLE_COMPETITIONS
+
+    /** The code of the competition whose table or scorers are on screen. */
+    fun hubCode(): String = hubCompetitions().let { it[foot.comp.coerceIn(0, it.size - 1)].first }
+
+    /** The line of a followed team in the table [code], 0 when none: a table of fourteen groups opens on its group. */
+    fun followedRow(code: String): Int = football.tables[code]?.indexOfFirst { football.follows(it) }?.takeIf { it >= 0 } ?: 0
+
     /** Fetches what the current hub tab shows (tables and scorers are kept for hours, so this is usually free). */
     private fun loadHubTab() {
-        val code = TABLE_COMPETITIONS[foot.comp.coerceIn(0, TABLE_COMPETITIONS.size - 1)].first
+        val code = hubCode()
         when (foot.tab) { 1 -> football.loadTable(code); 2 -> football.loadScorers(code); 3 -> clubInFocus()?.let { football.loadClub(it) } }
     }
 
@@ -1437,13 +1451,15 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     /** That club's page: what it plays next (soonest first), then how its last matches went (newest first). */
     fun clubLines(): List<ClubLine> {
         val fav = clubInFocus() ?: return emptyList()
-        val id = football.scoresId(fav)
+        val id = football.pageId(fav)
         val all = football.clubMatches[id] ?: return emptyList()
+        // The team's own number at the service its page comes from (a national team's page is kept under minus ESPN's).
+        val team = kotlin.math.abs(id)
         val played = all.filter { com.perso.tuner.data.fixtureOf(it).finished }
         val coming = all.filter { l -> com.perso.tuner.data.fixtureOf(l).let { !it.settled } && l.kickoff > now - 3 * 60 * MINUTE }
         fun result(l: com.perso.tuner.data.ScoreLine): Char? {
-            val mine = (if (l.homeId == id) l.homeGoals else l.awayGoals) ?: return null
-            val theirs = (if (l.homeId == id) l.awayGoals else l.homeGoals) ?: return null
+            val mine = (if (l.homeId == team) l.homeGoals else l.awayGoals) ?: return null
+            val theirs = (if (l.homeId == team) l.awayGoals else l.homeGoals) ?: return null
             return if (mine > theirs) 'W' else if (mine < theirs) 'L' else 'D'
         }
         return buildList {
@@ -1454,10 +1470,10 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
 
     /** The line in focus of the league table, when the focus is in one. */
     fun tableRow(): com.perso.tuner.data.TableRow? =
-        if (screen == Screen.Football && foot.tab == 1 && foot.z == "table") football.tables[TABLE_COMPETITIONS[foot.comp.coerceIn(0, TABLE_COMPETITIONS.size - 1)].first]?.getOrNull(foot.row) else null
+        if (screen == Screen.Football && foot.tab == 1 && foot.z == "table") football.tables[hubCode()]?.getOrNull(foot.row) else null
 
     private fun hubRows(): Int {
-        val code = TABLE_COMPETITIONS[foot.comp.coerceIn(0, TABLE_COMPETITIONS.size - 1)].first
+        val code = hubCode()
         return when (foot.tab) { 1 -> football.tables[code]?.size ?: 0; 3 -> clubLines().size; else -> football.scorers[code]?.size ?: 0 }
     }
 
@@ -1481,7 +1497,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                     // The menu goes round: up from its head lands on its last line, the quick way to the reminder.
                     Key.Up -> foot = st.copy(side = last)
                     Key.Ok -> (if (st.team > 0) match.away else match.home).let { t ->
-                        toast(tr(if (football.toggleFavourite(t)) "Following %s: its matches come first" else "No longer following %s", t.name))
+                        toast(tr(if (football.toggleFavourite(t, national = match.leagueId in NATIONAL_IDS)) "Following %s: its matches come first" else "No longer following %s", t.name))
                         // The day's matches have just been put in a new order: stay on this one.
                         hubLines().indexOfFirst { it is HubLine.Match && it.fixture.id == match.id }.takeIf { it >= 0 }?.let { foot = st.copy(i = it) }
                     }
@@ -1531,11 +1547,12 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                     val step = if (k == Key.Left) -1 else 1
                     // The row of pills under the tabs: competitions, or the followed clubs in "My teams".
                     foot = if (st.tab == 3) st.copy(club = (st.club + step).coerceIn(0, maxOf(0, football.favourites.size - 1)), row = 0)
-                    else st.copy(comp = (st.comp + step).coerceIn(0, TABLE_COMPETITIONS.size - 1), row = 0)
+                    else st.copy(comp = (st.comp + step).coerceIn(0, hubCompetitions().size - 1), row = 0)
                     loadHubTab()
                 }
                 Key.Up -> foot = st.copy(z = "tabs")
-                Key.Down, Key.Ok -> if (hubRows() > 0) foot = st.copy(z = "table", row = 0)
+                // Into the table on the followed team's line, if there is one.
+                Key.Down, Key.Ok -> if (hubRows() > 0) foot = st.copy(z = "table", row = if (st.tab == 1) followedRow(hubCode()) else 0)
                 else -> Unit
             } else when (k) {
                 Key.Up -> foot = if (st.row == 0) st.copy(z = "comp") else st.copy(row = st.row - 1)

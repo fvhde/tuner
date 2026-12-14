@@ -275,7 +275,8 @@ touching the playlist.
 ## Football
 
 The Football screen lists yesterday's, today's and tomorrow's matches of the top five European leagues,
-the Champions League and the Europa League, and says which of your channels shows each one. From a
+the Champions League and the Europa League, and of the national teams (below), and says which of your
+channels shows each one. From a
 match a panel gives the timeline, statistics including expected goals, and line-ups.
 
 Getting to a match's figures while watching it:
@@ -344,6 +345,31 @@ table, what it plays next, how its last matches went. One request to the scores 
 (`/teams/{id}/matches`, six weeks either side, kept half an hour), by that service's own number for
 the club: kept with the club when it was followed from a table, learnt from the first match both
 services list, else found by name among the tables and matches in hand (`Football.scoresId`).
+
+**National teams** (`data/Espn.kt`, `data/Countries.kt`). Their competitions are in `NATIONAL`: the
+Nations League, the Euro and its qualifiers, the World Cup and its European and African qualifiers, the
+Africa Cup of Nations and its qualifiers, and friendlies. Their matches come in API-Football's daily list
+like the clubs' (the list holds every match in the world, so this costs no call); friendlies, dozens in
+each international break, are kept only when a followed team plays (`Football.keeps`). Everything else
+the free plans refuse: API-Football the current season, football-data.org all but the World Cup and Euro
+finals (those two are in `SCORE_LEAGUES`, so their scores are free too). It comes from ESPN's public
+feed instead, with no key and no daily limit, read only for what nothing else gives and kept on disk:
+
+- the group tables of the Nations League, the Euro qualifiers and the AFCON qualifiers, as pills after
+  the leagues in Tables (`NATIONAL_TABLES`; a group column, a line between groups, and the table opens
+  on the followed team's group);
+- a followed national team's page in My teams (its season's results and its coming matches: two
+  requests, kept half an hour), and its place in its group;
+- its coming matches for Home's "next match", weeks ahead (`Football.nationalAhead`, with `lookAhead`).
+
+A national team is followed from one of its matches or from a group table, and is marked as one
+(`FavouriteTeam.national`): Monaco is a country and a club, so a name can't tell. ESPN's number for it
+comes from one list of all national teams (`fifa.friendly/teams`, kept a month). Countries are compared
+by ISO code whichever way they are spelt (`countryOf`): "Turkey" at API-Football, "Türkiye" at ESPN,
+"Turquie" in a French listing; and a match is found in a French guide or listing under its French names
+("Allemagne - Espagne"). A country's name must be whole: "Niger" is not the start of "Nigeria".
+ESPN's feed is not a documented service: if it changes, the national tables and pages go blank and
+everything else carries on.
 
 The other matches' scores can be called over the picture: ▼ while some are being played, or the
 last button of the playback bar at any time (`AppState.otherScores`, `ScoresStrip` in `ui/Play.kt`).

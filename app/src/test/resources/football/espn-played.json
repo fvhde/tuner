@@ -1,0 +1,309 @@
+{
+ "events": [
+  {
+   "id": "401927171",
+   "date": "2026-11-17T19:00Z",
+   "league": {
+    "name": "Africa Cup of Nations Qualifying",
+    "abbreviation": "AFCON Qualifying",
+    "slug": "caf.nations_qual",
+    "shortName": "AFCON Qualifying"
+   },
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "8940",
+        "displayName": "Mauritania",
+        "shortDisplayName": "Mauritania",
+        "abbreviation": "MTN",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/mtn.png"
+         }
+        ]
+       },
+       "score": {
+        "value": 1.0,
+        "displayValue": "1"
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "2845",
+        "displayName": "Burkina Faso",
+        "shortDisplayName": "Burkina Faso",
+        "abbreviation": "BKA",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/bka.png"
+         }
+        ]
+       },
+       "score": {
+        "value": 3.0,
+        "displayValue": "3"
+       }
+      }
+     ],
+     "status": {
+      "displayClock": "90'+8'",
+      "period": 2,
+      "type": {
+       "name": "STATUS_FULL_TIME",
+       "state": "post",
+       "completed": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "401927208",
+   "date": "2026-11-13T16:00Z",
+   "league": {
+    "name": "Africa Cup of Nations Qualifying",
+    "abbreviation": "AFCON Qualifying",
+    "slug": "caf.nations_qual",
+    "shortName": "AFCON Qualifying"
+   },
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "2845",
+        "displayName": "Burkina Faso",
+        "shortDisplayName": "Burkina Faso",
+        "abbreviation": "BKA",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/bka.png"
+         }
+        ]
+       },
+       "score": {
+        "value": 1.0,
+        "displayValue": "1"
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "8940",
+        "displayName": "Mauritania",
+        "shortDisplayName": "Mauritania",
+        "abbreviation": "MTN",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/mtn.png"
+         }
+        ]
+       },
+       "score": {
+        "value": 0.0,
+        "displayValue": "0"
+       }
+      }
+     ],
+     "status": {
+      "displayClock": "90'+7'",
+      "period": 2,
+      "type": {
+       "name": "STATUS_FULL_TIME",
+       "state": "post",
+       "completed": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "401921544",
+   "date": "2026-10-04T00:00Z",
+   "league": {
+    "name": "International Friendly",
+    "abbreviation": "Men's International Friendly",
+    "slug": "fifa.friendly",
+    "shortName": "Men's International Friendly"
+   },
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "202",
+        "displayName": "Argentina",
+        "shortDisplayName": "Argentina",
+        "abbreviation": "ARG",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/arg.png"
+         }
+        ]
+       },
+       "score": {
+        "value": 7.0,
+        "displayValue": "7"
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "2845",
+        "displayName": "Burkina Faso",
+        "shortDisplayName": "Burkina Faso",
+        "abbreviation": "BKA",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/bka.png"
+         }
+        ]
+       },
+       "score": {
+        "value": 0.0,
+        "displayValue": "0"
+       }
+      }
+     ],
+     "status": {
+      "displayClock": "90'+4'",
+      "period": 2,
+      "type": {
+       "name": "STATUS_FULL_TIME",
+       "state": "post",
+       "completed": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "401920032",
+   "date": "2026-09-28T16:00Z",
+   "league": {
+    "name": "Africa Cup of Nations Qualifying",
+    "abbreviation": "AFCON Qualifying",
+    "slug": "caf.nations_qual",
+    "shortName": "AFCON Qualifying"
+   },
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "10528",
+        "displayName": "Central African Republic",
+        "shortDisplayName": "Cent Afr Rep",
+        "abbreviation": "CTA",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/soccer/500/10528.png"
+         }
+        ]
+       },
+       "score": {
+        "value": 0.0,
+        "displayValue": "0"
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "2845",
+        "displayName": "Burkina Faso",
+        "shortDisplayName": "Burkina Faso",
+        "abbreviation": "BKA",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/bka.png"
+         }
+        ]
+       },
+       "score": {
+        "value": 1.0,
+        "displayValue": "1"
+       }
+      }
+     ],
+     "status": {
+      "displayClock": "90'+6'",
+      "period": 2,
+      "type": {
+       "name": "STATUS_FULL_TIME",
+       "state": "post",
+       "completed": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "401920037",
+   "date": "2026-09-25T19:00Z",
+   "league": {
+    "name": "Africa Cup of Nations Qualifying",
+    "abbreviation": "AFCON Qualifying",
+    "slug": "caf.nations_qual",
+    "shortName": "AFCON Qualifying"
+   },
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "2845",
+        "displayName": "Burkina Faso",
+        "shortDisplayName": "Burkina Faso",
+        "abbreviation": "BKA",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/bka.png"
+         }
+        ]
+       },
+       "score": {
+        "value": 1.0,
+        "displayValue": "1"
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "2844",
+        "displayName": "Benin",
+        "shortDisplayName": "Benin",
+        "abbreviation": "BEN",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/ben.png"
+         }
+        ]
+       },
+       "score": {
+        "value": 1.0,
+        "displayValue": "1"
+       }
+      }
+     ],
+     "status": {
+      "displayClock": "90'+8'",
+      "period": 2,
+      "type": {
+       "name": "STATUS_FULL_TIME",
+       "state": "post",
+       "completed": true
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

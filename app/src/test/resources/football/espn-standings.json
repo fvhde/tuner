@@ -1,0 +1,691 @@
+{
+ "name": "Africa Cup of Nations Qualifying",
+ "children": [
+  {
+   "name": "Group A",
+   "standings": {
+    "entries": [
+     {
+      "team": {
+       "id": "2869",
+       "displayName": "Morocco",
+       "shortDisplayName": "Morocco",
+       "abbreviation": "MAR",
+       "logos": [
+        {
+         "href": "https://a.espncdn.com/i/teamlogos/countries/500/mar.png"
+        }
+       ]
+      },
+      "stats": [
+       {
+        "name": "gamesPlayed",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "name": "losses",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "pointDifferential",
+        "value": 9.0,
+        "displayValue": "+9"
+       },
+       {
+        "name": "points",
+        "value": 12.0,
+        "displayValue": "12"
+       },
+       {
+        "name": "pointsAgainst",
+        "value": 1.0,
+        "displayValue": "1"
+       },
+       {
+        "name": "pointsFor",
+        "value": 10.0,
+        "displayValue": "10"
+       },
+       {
+        "name": "ties",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "wins",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "name": "advanced",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "deductions",
+        "value": 0.0,
+        "displayValue": ""
+       },
+       {
+        "name": "ppg",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "rank",
+        "value": 1.0,
+        "displayValue": "1"
+       },
+       {
+        "name": "rankChange",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "overall",
+        "displayValue": "4-0-0"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "4231",
+       "displayName": "Gabon",
+       "shortDisplayName": "Gabon",
+       "abbreviation": "GAB",
+       "logos": [
+        {
+         "href": "https://a.espncdn.com/i/teamlogos/countries/500/gab.png"
+        }
+       ]
+      },
+      "stats": [
+       {
+        "name": "gamesPlayed",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "name": "losses",
+        "value": 2.0,
+        "displayValue": "2"
+       },
+       {
+        "name": "pointDifferential",
+        "value": 1.0,
+        "displayValue": "+1"
+       },
+       {
+        "name": "points",
+        "value": 6.0,
+        "displayValue": "6"
+       },
+       {
+        "name": "pointsAgainst",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "name": "pointsFor",
+        "value": 5.0,
+        "displayValue": "5"
+       },
+       {
+        "name": "ties",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "wins",
+        "value": 2.0,
+        "displayValue": "2"
+       },
+       {
+        "name": "advanced",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "deductions",
+        "value": 0.0,
+        "displayValue": ""
+       },
+       {
+        "name": "ppg",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "rank",
+        "value": 2.0,
+        "displayValue": "2"
+       },
+       {
+        "name": "rankChange",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "overall",
+        "displayValue": "2-0-2"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "6640",
+       "displayName": "Lesotho",
+       "shortDisplayName": "Lesotho",
+       "abbreviation": "LES",
+       "logos": [
+        {
+         "href": "https://a.espncdn.com/i/teamlogos/countries/500/les.png"
+        }
+       ]
+      },
+      "stats": [
+       {
+        "name": "gamesPlayed",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "name": "losses",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "name": "pointDifferential",
+        "value": -4.0,
+        "displayValue": "-4"
+       },
+       {
+        "name": "points",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "name": "pointsAgainst",
+        "value": 7.0,
+        "displayValue": "7"
+       },
+       {
+        "name": "pointsFor",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "name": "ties",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "wins",
+        "value": 1.0,
+        "displayValue": "1"
+       },
+       {
+        "name": "advanced",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "deductions",
+        "value": 0.0,
+        "displayValue": ""
+       },
+       {
+        "name": "ppg",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "rank",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "name": "rankChange",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "overall",
+        "displayValue": "1-0-3"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "8937",
+       "displayName": "Niger",
+       "shortDisplayName": "Niger",
+       "abbreviation": "NIG",
+       "logos": [
+        {
+         "href": "https://a.espncdn.com/i/teamlogos/countries/500/nig.png"
+        }
+       ]
+      },
+      "stats": [
+       {
+        "name": "gamesPlayed",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "name": "losses",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "name": "pointDifferential",
+        "value": -6.0,
+        "displayValue": "-6"
+       },
+       {
+        "name": "points",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "name": "pointsAgainst",
+        "value": 9.0,
+        "displayValue": "9"
+       },
+       {
+        "name": "pointsFor",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "name": "ties",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "wins",
+        "value": 1.0,
+        "displayValue": "1"
+       },
+       {
+        "name": "advanced",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "deductions",
+        "value": 0.0,
+        "displayValue": ""
+       },
+       {
+        "name": "ppg",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "rank",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "name": "rankChange",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "overall",
+        "displayValue": "1-0-3"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "Group F",
+   "standings": {
+    "entries": [
+     {
+      "team": {
+       "id": "2844",
+       "displayName": "Benin",
+       "shortDisplayName": "Benin",
+       "abbreviation": "BEN",
+       "logos": [
+        {
+         "href": "https://a.espncdn.com/i/teamlogos/countries/500/ben.png"
+        }
+       ]
+      },
+      "stats": [
+       {
+        "name": "gamesPlayed",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "name": "losses",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "pointDifferential",
+        "value": 5.0,
+        "displayValue": "+5"
+       },
+       {
+        "name": "points",
+        "value": 10.0,
+        "displayValue": "10"
+       },
+       {
+        "name": "pointsAgainst",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "name": "pointsFor",
+        "value": 8.0,
+        "displayValue": "8"
+       },
+       {
+        "name": "ties",
+        "value": 1.0,
+        "displayValue": "1"
+       },
+       {
+        "name": "wins",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "name": "advanced",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "deductions",
+        "value": 0.0,
+        "displayValue": ""
+       },
+       {
+        "name": "ppg",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "rank",
+        "value": 1.0,
+        "displayValue": "1"
+       },
+       {
+        "name": "rankChange",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "overall",
+        "displayValue": "3-1-0"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "2845",
+       "displayName": "Burkina Faso",
+       "shortDisplayName": "Burkina Faso",
+       "abbreviation": "BKA",
+       "logos": [
+        {
+         "href": "https://a.espncdn.com/i/teamlogos/countries/500/bka.png"
+        }
+       ]
+      },
+      "stats": [
+       {
+        "name": "gamesPlayed",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "name": "losses",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "pointDifferential",
+        "value": 4.0,
+        "displayValue": "+4"
+       },
+       {
+        "name": "points",
+        "value": 10.0,
+        "displayValue": "10"
+       },
+       {
+        "name": "pointsAgainst",
+        "value": 2.0,
+        "displayValue": "2"
+       },
+       {
+        "name": "pointsFor",
+        "value": 6.0,
+        "displayValue": "6"
+       },
+       {
+        "name": "ties",
+        "value": 1.0,
+        "displayValue": "1"
+       },
+       {
+        "name": "wins",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "name": "advanced",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "deductions",
+        "value": 0.0,
+        "displayValue": ""
+       },
+       {
+        "name": "ppg",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "rank",
+        "value": 2.0,
+        "displayValue": "2"
+       },
+       {
+        "name": "rankChange",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "overall",
+        "displayValue": "3-1-0"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "8940",
+       "displayName": "Mauritania",
+       "shortDisplayName": "Mauritania",
+       "abbreviation": "MTN",
+       "logos": [
+        {
+         "href": "https://a.espncdn.com/i/teamlogos/countries/500/mtn.png"
+        }
+       ]
+      },
+      "stats": [
+       {
+        "name": "gamesPlayed",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "name": "losses",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "name": "pointDifferential",
+        "value": -2.0,
+        "displayValue": "-2"
+       },
+       {
+        "name": "points",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "name": "pointsAgainst",
+        "value": 7.0,
+        "displayValue": "7"
+       },
+       {
+        "name": "pointsFor",
+        "value": 5.0,
+        "displayValue": "5"
+       },
+       {
+        "name": "ties",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "wins",
+        "value": 1.0,
+        "displayValue": "1"
+       },
+       {
+        "name": "advanced",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "deductions",
+        "value": 0.0,
+        "displayValue": ""
+       },
+       {
+        "name": "ppg",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "rank",
+        "value": 3.0,
+        "displayValue": "3"
+       },
+       {
+        "name": "rankChange",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "overall",
+        "displayValue": "1-0-3"
+       }
+      ]
+     },
+     {
+      "team": {
+       "id": "10528",
+       "displayName": "Central African Republic",
+       "shortDisplayName": "Cent Afr Rep",
+       "abbreviation": "CTA",
+       "logos": [
+        {
+         "href": "https://a.espncdn.com/i/teamlogos/soccer/500/10528.png"
+        }
+       ]
+      },
+      "stats": [
+       {
+        "name": "gamesPlayed",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "name": "losses",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "name": "pointDifferential",
+        "value": -7.0,
+        "displayValue": "-7"
+       },
+       {
+        "name": "points",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "pointsAgainst",
+        "value": 9.0,
+        "displayValue": "9"
+       },
+       {
+        "name": "pointsFor",
+        "value": 2.0,
+        "displayValue": "2"
+       },
+       {
+        "name": "ties",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "wins",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "advanced",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "deductions",
+        "value": 0.0,
+        "displayValue": ""
+       },
+       {
+        "name": "ppg",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "rank",
+        "value": 4.0,
+        "displayValue": "4"
+       },
+       {
+        "name": "rankChange",
+        "value": 0.0,
+        "displayValue": "0"
+       },
+       {
+        "name": "overall",
+        "displayValue": "0-0-4"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

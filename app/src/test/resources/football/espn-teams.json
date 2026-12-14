@@ -1,0 +1,90 @@
+{
+ "sports": [
+  {
+   "leagues": [
+    {
+     "teams": [
+      {
+       "team": {
+        "id": "2844",
+        "displayName": "Benin",
+        "shortDisplayName": "Benin",
+        "abbreviation": "BEN",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/ben.png"
+         }
+        ]
+       }
+      },
+      {
+       "team": {
+        "id": "2845",
+        "displayName": "Burkina Faso",
+        "shortDisplayName": "Burkina Faso",
+        "abbreviation": "BKA",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/bka.png"
+         }
+        ]
+       }
+      },
+      {
+       "team": {
+        "id": "10528",
+        "displayName": "Central African Republic",
+        "shortDisplayName": "Cent Afr Rep",
+        "abbreviation": "CTA",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/soccer/500/10528.png"
+         }
+        ]
+       }
+      },
+      {
+       "team": {
+        "id": "478",
+        "displayName": "France",
+        "shortDisplayName": "France",
+        "abbreviation": "FRA",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/fra.png"
+         }
+        ]
+       }
+      },
+      {
+       "team": {
+        "id": "4789",
+        "displayName": "Ivory Coast",
+        "shortDisplayName": "Ivory Coast",
+        "abbreviation": "CIV",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/civ.png"
+         }
+        ]
+       }
+      },
+      {
+       "team": {
+        "id": "465",
+        "displayName": "Türkiye",
+        "shortDisplayName": "Türkiye",
+        "abbreviation": "TUR",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/tur.png"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

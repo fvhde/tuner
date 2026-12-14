@@ -1,0 +1,110 @@
+{
+ "events": [
+  {
+   "id": "401927129",
+   "date": "2027-03-24T18:00Z",
+   "league": {
+    "name": "Africa Cup of Nations Qualifying",
+    "abbreviation": "AFCON Qualifying",
+    "slug": "caf.nations_qual",
+    "shortName": "AFCON Qualifying"
+   },
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "2844",
+        "displayName": "Benin",
+        "shortDisplayName": "Benin",
+        "abbreviation": "BEN",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/ben.png"
+         }
+        ]
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "2845",
+        "displayName": "Burkina Faso",
+        "shortDisplayName": "Burkina Faso",
+        "abbreviation": "BKA",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/bka.png"
+         }
+        ]
+       }
+      }
+     ],
+     "status": {
+      "displayClock": "0'",
+      "period": 0,
+      "type": {
+       "name": "STATUS_SCHEDULED",
+       "state": "pre",
+       "completed": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "401927140",
+   "date": "2027-03-28T18:00Z",
+   "league": {
+    "name": "Africa Cup of Nations Qualifying",
+    "abbreviation": "AFCON Qualifying",
+    "slug": "caf.nations_qual",
+    "shortName": "AFCON Qualifying"
+   },
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "2845",
+        "displayName": "Burkina Faso",
+        "shortDisplayName": "Burkina Faso",
+        "abbreviation": "BKA",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/countries/500/bka.png"
+         }
+        ]
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "10528",
+        "displayName": "Central African Republic",
+        "shortDisplayName": "Cent Afr Rep",
+        "abbreviation": "CTA",
+        "logos": [
+         {
+          "href": "https://a.espncdn.com/i/teamlogos/soccer/500/10528.png"
+         }
+        ]
+       }
+      }
+     ],
+     "status": {
+      "displayClock": "0'",
+      "period": 0,
+      "type": {
+       "name": "STATUS_SCHEDULED",
+       "state": "pre",
+       "completed": false
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
