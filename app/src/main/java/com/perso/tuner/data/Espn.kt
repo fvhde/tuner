@@ -37,6 +37,34 @@ val NATIONAL = listOf(
     NationalCompetition("fifa.friendly", 10, "Friendly"),
 )
 
+/**
+ * A national cup the hub follows: ESPN's code, API-Football's number and the name the screens show (translated
+ * where it is drawn). Their matches come in API-Football's daily list like the leagues' (no extra call).
+ * France's League Cup isn't here: it was played for the last time in 2020.
+ */
+data class Cup(val slug: String, val api: Int, val name: String)
+
+val CUPS = listOf(
+    Cup("fra.coupe_de_france", 66, "Coupe de France"),
+    Cup("esp.copa_del_rey", 143, "Copa del Rey"),
+    Cup("eng.fa", 45, "FA Cup"),
+    // The League Cup, under its sponsor's name, as broadcasters call it.
+    Cup("eng.league_cup", 48, "Carabao Cup"),
+    Cup("ger.dfb_pokal", 81, "DFB-Pokal"),
+    Cup("ita.coppa_italia", 137, "Coppa Italia"),
+)
+
+/**
+ * The followed competitions football-data.org's free tier doesn't have (the Europa League and the cups), by
+ * API-Football's number, with ESPN's code: their scores in play are read from ESPN's scoreboard, free and
+ * without a daily limit, instead of spending the day's API-Football calls on them.
+ */
+val ESPN_SCORES: Map<Int, String> = mapOf(3 to "uefa.europa") + CUPS.associate { it.api to it.slug }
+
+/** A competition's matches of one day from ESPN's scoreboard, under API-Football's number for the competition ([api]). */
+fun parseEspnBoard(root: JsonObject, slug: String, api: Int): List<ScoreLine> =
+    parseEspnSchedule(root).map { it.copy(leagueId = api, code = slug) }
+
 /** API-Football's number for friendlies: there are dozens of them in each international break, so only a followed team's are kept. */
 const val FRIENDLIES = 10
 

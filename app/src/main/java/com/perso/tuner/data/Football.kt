@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.perso.tuner.text.Lang
 import com.perso.tuner.text.plural
 import com.perso.tuner.text.tr
 import kotlinx.coroutines.CoroutineScope
@@ -142,11 +143,11 @@ fun parseScorers(root: JsonObject): List<ScorerRow> = root.arr("scorers").mapNot
     )
 }
 
-/** The competitions the hub follows, by API-Football league id, in display order: the clubs', then the national teams' ([NATIONAL]). */
+/** The competitions the hub follows, by API-Football league id, in display order: the clubs' leagues, their cups ([CUPS]), then the national teams' ([NATIONAL]). */
 val COMPETITIONS: Map<Int, String> = linkedMapOf(
     2 to "Champions League", 3 to "Europa League",
     39 to "Premier League", 140 to "La Liga", 135 to "Serie A", 78 to "Bundesliga", 61 to "Ligue 1",
-).apply { NATIONAL.forEach { put(it.api, it.name) } }
+).apply { CUPS.forEach { put(it.api, it.name) }; NATIONAL.forEach { put(it.api, it.name) } }
 
 // ------------------------------------------------------------------ reading API-Football
 
@@ -169,8 +170,9 @@ fun parseFixture(o: JsonObject): Fixture? {
     return Fixture(
         id = f.int("id") ?: return null,
         leagueId = league?.int("id") ?: 0,
-        // The national teams' competitions under the hub's short names ("Euro qualifiers", not "Euro Championship - Qualification"): the screens translate them.
-        league = NATIONAL.firstOrNull { it.api == league?.int("id") }?.name ?: league?.str("name").orEmpty(),
+        // The national teams' competitions and the cups under the hub's short names ("Euro qualifiers", not "Euro Championship -
+        // Qualification"; "Carabao Cup", not "League Cup"): the screens translate them.
+        league = (NATIONAL.firstOrNull { it.api == league?.int("id") }?.name ?: CUPS.firstOrNull { it.api == league?.int("id") }?.name) ?: league?.str("name").orEmpty(),
         round = league?.str("round")?.replace("Regular Season - ", "Matchday "),
         kickoff = (f.str("timestamp")?.toLongOrNull() ?: return null) * 1000,
         status = status?.str("short") ?: "NS",
@@ -203,8 +205,25 @@ fun roundName(round: String): String {
     LEAGUE_STAGE.matchEntire(round)?.let { return tr("League Stage - %s", it.groupValues[1]) }
     GROUP_STAGE.matchEntire(round)?.let { return tr("Group Stage - %s", it.groupValues[1]) }
     GROUP.matchEntire(round)?.let { return tr("Group %s - %s", it.groupValues[1], it.groupValues[2]) }
-    // "Round of 16", "Quarter-finals", "Final"…: the names without a number are in the dictionary as they come.
+    // The cups number their rounds by the size of the draw ("Round of 64", "1/32-finals") or in order ("5th Round",
+    // "3rd Round Proper"): every one of them, not only those in the dictionary.
+    ROUND_OF.matchEntire(round)?.let { return if (Lang.french) finals(it.groupValues[1].toInt() / 2) else round }
+    FRACTION.matchEntire(round)?.let { val n = it.groupValues[1].toInt(); return if (Lang.french) finals(n) else "Round of ${2 * n}" }
+    ORDINAL.matchEntire(round)?.let { val n = it.groupValues[1].toInt(); return if (Lang.french) (if (n == 1) "1er tour" else "${n}e tour") else round.removeSuffix(" Proper") }
+    // "Quarter-finals", "Final"…: the names without a number are in the dictionary as they come.
     return tr(round)
+}
+
+private val ROUND_OF = Regex("""Round of (\d+)""")
+private val FRACTION = Regex("""1/(\d+)-finals?""")
+private val ORDINAL = Regex("""(\d+)(?:st|nd|rd|th) Round(?: Proper)?""")
+
+/** "8es de finale" for the round of 16 ([n] the matches it holds), the last three by name. */
+private fun finals(n: Int): String = when (n) {
+    1 -> "Finale"
+    2 -> "Demi-finales"
+    4 -> "Quarts de finale"
+    else -> "${n}es de finale"
 }
 
 // The labels are also what the screens look a figure up by: they stay in English here and are translated where they are drawn.
@@ -535,7 +554,9 @@ fun plain(text: String): String =
 /** The sport and its competitions, as a guide names them in a football broadcast's title or the start of its text. */
 private val FOOTBALL_WORDS = Regex(
     """\b(football|soccer|ligue [12]|premier league|laliga|liga|serie a|bundesliga|eredivisie|champions league|ligue des champions|""" +
-        """europa league|ligue europa|conference league|coupe de france|coupe du monde|world cup|ligue des nations|nations league|uefa|fifa)\b""",
+        """europa league|ligue europa|conference league|coupe de france|coupe du monde|world cup|ligue des nations|nations league|uefa|fifa|""" +
+        // The cups, as French guides and the competitions' own names write them.
+        """copa del rey|coupe du roi|fa cup|coupe d angleterre|carabao|league cup|coupe de la ligue|dfb pokal|pokal|coupe d allemagne|coppa italia|coupe d italie)\b""",
 )
 
 /**
@@ -1377,7 +1398,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
 
     /** One day's fixtures: from memory, else from disk, else (or when [needsCall] says so) from the service, one call. */
     private suspend fun held(date: String): DayList? = days[date] ?: withContext(Dispatchers.IO) {
-        val file = File(cacheDir, "football-$date.json")
+        val file = File(cacheDir, dayFile(date))
         if (file.exists()) runCatching { DayList(file.lastModified(), json.decodeFromString<List<Fixture>>(file.readText())) }.getOrNull() else null
     }?.also { days[date] = it }
 
@@ -1393,7 +1414,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
     }
 
     private suspend fun dayList(date: String, results: Boolean): List<Fixture> {
-        val file = File(cacheDir, "football-$date.json")
+        val file = File(cacheDir, dayFile(date))
         val held = held(date)
         val now = System.currentTimeMillis()
         if (held != null && !held.fromScores && !dayListDue(held.list, held.at, now, results, ended, scoreCovered)) return held.list
@@ -1459,6 +1480,23 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         scoresJob = scope.launch { syncScores(maxAge) }
     }
 
+    /**
+     * ESPN's scoreboard for the followed competitions football-data.org lacks ([ESPN_SCORES]), for the days with one
+     * of their matches in play or just over: a request per competition and day, free, and none at all while none
+     * is on. Kept 45 s, so that the screens asking at once share it. One that fails is left out, and its matches
+     * fall back on API-Football as before.
+     */
+    private fun espnScores(now: Long): List<ScoreLine> {
+        val day = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val wanted = fixtures.filter { it.leagueId in ESPN_SCORES && ((!it.settled && now >= it.kickoff) || it.id in ended) }
+            .mapTo(LinkedHashSet()) { it.leagueId to day.format(Date(it.kickoff)) }
+        return wanted.flatMap { (league, date) ->
+            val slug = ESPN_SCORES.getValue(league)
+            runCatching { parseEspnBoard(espn("site/v2/sports/soccer/$slug/scoreboard?dates=$date", "football-board-$slug-$date.json", 45_000L), slug, league) }
+                .getOrDefault(emptyList())
+        }
+    }
+
     private suspend fun syncScores(maxAge: Long, always: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!hasTablesKey || now - scoresAt < maxAge) return
@@ -1474,14 +1512,18 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
                     parseScoreLines(json.parseToJsonElement(res.body?.string().orEmpty()) as JsonObject)
                 }
             }
+            // The Europa League and the cups, from ESPN. Kept apart from football-data.org's lines: its clubs' numbers
+            // are another service's, which nothing else here must take for that one's.
+            val board = withContext(Dispatchers.IO) { espnScores(now) }
             val at = System.currentTimeMillis()
             this.lines = lines
             standIn(shownDays.filter { days[it]?.fromScores == true })
             val covered = HashSet<Int>()
             val fresh = fixtures.mapNotNull { f ->
-                val line = scoreFor(f, lines) ?: return@mapNotNull null
+                val espn = f.leagueId in ESPN_SCORES
+                val line = scoreFor(f, if (espn) board else lines) ?: return@mapNotNull null
                 covered += f.id
-                learn(f, line)
+                if (!espn) learn(f, line)
                 mergeScore(f, line, apiFresh = at - (apiAt[f.id] ?: 0) < 3 * MINUTE, provisional = f.id in ended)
             }
             scoreCovered = covered
@@ -1491,7 +1533,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
             if (changed.isNotEmpty()) withContext(Dispatchers.IO) {
                 for (date in changed) runCatching {
                     val d = days[date]?.takeIf { !it.fromScores } ?: return@runCatching
-                    val file = File(cacheDir, "football-$date.json")
+                    val file = File(cacheDir, dayFile(date))
                     file.writeText(json.encodeToString(d.list))
                     file.setLastModified(d.at)
                 }
@@ -1951,11 +1993,21 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         const val LISTING_COUNTRY = "FR"
         /**
          * football-data.org's scores replace API-Football's shared "matches in play" call for the competitions
-         * both follow: the viewer would rather have a score a little late than spend the day's calls on it.
-         * API-Football is still asked for the Europa League and whenever the scores service doesn't answer.
+         * both follow, and ESPN's scoreboard for the Europa League and the cups ([ESPN_SCORES]): the viewer would
+         * rather have a score a little late than spend the day's calls on it. API-Football is still asked
+         * whenever neither service answers.
          */
         const val SCORES_ARE_LIVE = true
-        val OLD_FILES = listOf("football-2", "football-preview-", "football-detail-")
+
+        /**
+         * A day's list, as kept on disk: only the followed competitions' matches. Named anew when the hub
+         * follows more competitions (the cups, in 0.8.4), so that the first list asked for brings them in
+         * rather than the day kept without them. The old files go with the others below, three days on.
+         */
+        fun dayFile(date: String) = "football-day-$date.json"
+
+        /** Kept for three days, then deleted (the days' lists under their former name start "football-2"). */
+        val OLD_FILES = listOf("football-2", "football-day-", "football-board-", "football-preview-", "football-detail-")
         const val MINUTE = 60_000L
         const val HOUR = 60 * MINUTE
         const val DAY = 24 * HOUR

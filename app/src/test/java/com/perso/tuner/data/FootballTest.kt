@@ -1,5 +1,6 @@
 package com.perso.tuner.data
 
+import com.perso.tuner.text.Lang
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -419,7 +420,57 @@ class FootballTest {
     }
 
     @Test
+    fun `the cups are followed under the names broadcasters use, and scored by ESPN`() {
+        CUPS.forEach { assertEquals(it.name, COMPETITIONS[it.api]); assertEquals(it.slug, ESPN_SCORES[it.api]) }
+        assertEquals("Carabao Cup", COMPETITIONS[48])
+        assertEquals("uefa.europa", ESPN_SCORES[3])
+        // The leagues keep football-data.org.
+        assertNull(ESPN_SCORES[61])
+    }
+
+    @Test
+    fun `a cup's matches in play are read from ESPN's scoreboard, under API-Football's number`() {
+        val board = parseEspnBoard(load("espn-board.json"), "esp.copa_del_rey", 143)
+        assertEquals(3, board.size)
+        assertTrue(board.all { it.leagueId == 143 && it.code == "esp.copa_del_rey" })
+        val betis = board.first { it.away == "Real Betis" }
+        assertEquals("2H", betis.status)
+        assertEquals(47, betis.minute)
+        assertEquals(0, betis.homeGoals)
+        assertEquals(1, betis.awayGoals)
+        val later = board.first { it.home == "Antequera CF" }
+        assertEquals("NS", later.status)
+        assertNull(later.minute)
+        assertNull(later.homeGoals)
+        // API-Football's fixture finds its line among the two kicked off at the same time.
+        val f = Fixture(1, 143, "Copa del Rey", "Round of 32", betis.kickoff, "1H", 30, Team(1, "Zamora CF"), Team(2, "Real Betis"), 0, 0)
+        assertEquals(betis, scoreFor(f, board))
+    }
+
+    @Test
+    fun `a cup's round is named whatever the size of its draw`() {
+        try {
+            Lang.choice = "en"
+            assertEquals("Round of 64", roundName("Round of 64"))
+            assertEquals("Round of 32", roundName("1/16-finals"))
+            assertEquals("3rd Round", roundName("3rd Round Proper"))
+            Lang.choice = "fr"
+            assertEquals("32es de finale", roundName("Round of 64"))
+            assertEquals("16es de finale", roundName("1/16-finals"))
+            assertEquals("8es de finale", roundName("Round of 16"))
+            assertEquals("Quarts de finale", roundName("1/4-finals"))
+            assertEquals("1er tour", roundName("1st Round"))
+            assertEquals("5e tour", roundName("5th Round"))
+        } finally {
+            Lang.choice = ""
+        }
+    }
+
+    @Test
     fun `a programme is told to be football by its guide's own words`() {
+        assertTrue(looksLikeFootball("Football : Coupe du Roi", "Real Saragosse - FC Barcelone"))
+        assertTrue(looksLikeFootball("Carabao Cup", "Manchester City - Bradford"))
+        assertTrue(looksLikeFootball("Football : DFB-Pokal", null))
         assertTrue(looksLikeFootball("Football : Serie A", null))
         assertTrue(looksLikeFootball("Ligue 1 McDonald's", "Lyon - Nantes"))
         assertTrue(looksLikeFootball("Direct", "Football. Liga, 16e journée."))

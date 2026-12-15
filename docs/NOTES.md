@@ -407,6 +407,19 @@ lists, the clubs or the minute change, drops what isn't to come before comparing
 name's words are worked out once (`clubWords`). Comparing names first, in 0.8.0, made every move of
 the focus on Home cost a tenth of a second on a TV stick.
 
+The big leagues' cups are followed too (`CUPS` in `data/Espn.kt`, asked for by the owner): Coupe de
+France, Copa del Rey, FA Cup, the League Cup under its sponsor's name (Carabao Cup), DFB-Pokal and Coppa
+Italia. France's League Cup ended in 2020. Their matches come in API-Football's daily list like the
+leagues' (no extra call), under the names broadcasters use; their rounds, numbered by the size of the
+draw ("Round of 64", "1/16-finals") or in order ("5th Round"), are all named (`roundName`). football-
+data.org's free tier has none of them, nor the Europa League, so their scores in play come from ESPN's
+scoreboard (`ESPN_SCORES`, `espnScores`): one free request per competition and day with a match on,
+kept 45 s, instead of API-Football's calls. ESPN's lines are kept apart from football-data.org's: its
+clubs' numbers are another service's. The days' lists are kept on disk under a new name since
+(`dayFile`), so that the first list after the update brings the cups in rather than a day kept
+without them: two calls, once. A followed club's cup match further off than tomorrow is not on Home:
+the look ahead (`lookAhead`) reads football-data.org, which has no cups.
+
 The Matches tab comes in two layouts (Settings › Football › Matches shown as). **Cards**, an
 experiment the owner asked for after a sports hub he liked: a line for the followed clubs' next
 match with the time left; a featured match shown large with four more beside it (those being played,

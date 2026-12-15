@@ -32,7 +32,7 @@ Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from 
 - Sound in your language, subtitles only when you need them.
 
 **Football**
-- Yesterday's, today's and tomorrow's matches of the five big leagues, the Champions League and the Europa League, each with the channel showing it.
+- Yesterday's, today's and tomorrow's matches of the five big leagues, their cups (Coupe de France, Copa del Rey, FA Cup, Carabao Cup, DFB-Pokal, Coppa Italia), the Champions League and the Europa League, each with the channel showing it.
 - National teams too: the Nations League, the Euro, the World Cup, the Africa Cup of Nations, their qualifiers, and your teams' friendlies, with the qualifying groups' tables.
 - Shown as cards (a featured match, then a row a day, with a filter for the matches being played) or as a list: your choice in Settings › Football.
 - Follow your clubs, from a match or from a league table: their matches come first, the next one waits on Home, and a card reminds you five minutes before kick-off.

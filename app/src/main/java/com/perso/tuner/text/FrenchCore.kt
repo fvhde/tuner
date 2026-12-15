@@ -16,6 +16,8 @@ internal val FR_CORE = mapOf(
     // Competitions, as the two data services name them.
     "Champions League" to "Ligue des champions", "UEFA Champions League" to "Ligue des champions",
     "Europa League" to "Ligue Europa", "UEFA Europa League" to "Ligue Europa",
+    // The cups (Coupe de France and the Carabao Cup keep their names).
+    "Copa del Rey" to "Coupe du Roi", "FA Cup" to "Coupe d'Angleterre", "DFB-Pokal" to "Coupe d'Allemagne", "Coppa Italia" to "Coupe d'Italie",
     // Backgrounds and their colours.
     "Glow" to "Halo", "Aurora" to "Aurore", "Gradient" to "Dégradé", "Horizon" to "Horizon", "Plain" to "Uni", "Black" to "Noir",
     "Automatic" to "Automatique", "Blue" to "Bleu", "Teal" to "Turquoise", "Green" to "Vert", "Amber" to "Ambre", "Red" to "Rouge", "Pink" to "Rose", "Violet" to "Violet",
