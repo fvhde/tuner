@@ -222,6 +222,12 @@ private fun Modifier.surface(radius: Int): Modifier = composed {
         // the wash is what makes the pane lighter than its surroundings, smoky grey over black, and the colour
         // of whatever is behind it elsewhere. Laid by the glass itself, with its tint when it can (see Glass.draw).
         glass.draw(this, at, wash = Color.White.copy(alpha = if (glass.clear) .115f else .035f))
+    }
+        // Everything on the pane but the glass itself (its light, its rim, what it holds) is kept as a picture of its own,
+        // drawn again only when something on it changes. A TV's graphics chip pays the same for each thing drawn,
+        // however small (some 50 µs on the TCL), and Home's thirteen panes came to over two hundred a frame.
+        .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawBehind {
         if (!glass.clear) {
             // And the light along the top edge.
             val reach = minOf(72.dp.toPx(), size.height * .6f)

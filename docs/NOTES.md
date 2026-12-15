@@ -60,6 +60,16 @@ schedule, and the first sessions are slower. `./gradlew testDebugUnitTest` runs 
   ends by the clock's time so that a pause can't end it with a jump). With the small window on, the
   slowest frames after a key (99th percentile) went from 150 ms to 101 in Films and Football and
   from 150 to 129 on Home, and the main thread's work in Football halved.
+  On that TV's graphics chip each thing drawn costs about the same, some 50 µs, however small it
+  is: what counts is how many there are. Home's thirteen glass panes came to some 240 a frame (each
+  pane its tint, its light, two rings, a rim, a shadow, and what it holds). Drawing the rings once
+  into a nine-patch didn't help (as many patches as rings). What did: everything on a pane but the
+  glass itself (its light, rim and contents) is an offscreen layer (`surface` in `ui/Theme.kt`), drawn
+  again only when something on it changes; the glass, which drifts after the picture, stays outside
+  it. While the focus moves, two panes are drawn again and the others cost one picture each. The
+  drawing thread's frame went from 29 to 21 ms on Home and from 13 to 9 in Films, Football (whose
+  big pane holds the moving cards) the same as before; screenshots of the panes match to within
+  3 levels in 255.
   A held arrow: the repeats come every 50 ms or so, and the focus keeps up with them (Compose takes
   all the steps made between two frames at once), but a list gliding after them ran nearly two steps
   behind and went on sliding after the key was let go, and a highlight taking 130 ms never came fully
