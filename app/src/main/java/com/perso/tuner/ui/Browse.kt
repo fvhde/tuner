@@ -551,7 +551,7 @@ private fun GuideRow(app: AppState, x: Channel, win: Long, focusTime: Long?, isR
     Row(Modifier.fillMaxWidth().height(GUIDE_ROW.dp)) {
         Row(
             Modifier.width(CHANNEL_COLUMN.dp).fillMaxHeight().padding(start = 4.dp, top = 3.dp, bottom = 3.dp, end = 3.dp).tap { onTap(null, focusTime != null) }
-                .round(12, animateColorAsState(if (isRow) white(.13f) else Color.Transparent, tween(FOCUS_MS), label = "row").value).padding(start = 10.dp, end = 8.dp),
+                .round(12, animateColorAsState(if (isRow) white(.13f) else Color.Transparent, following(tween(FOCUS_MS)), label = "row").value).padding(start = 10.dp, end = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

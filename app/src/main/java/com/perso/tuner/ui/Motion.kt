@@ -1,8 +1,10 @@
 package com.perso.tuner.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -64,12 +66,32 @@ private class TapNode(var action: () -> Unit) : DelegatingNode() {
 /** How long a focus change takes to fade. Short: it has to keep up with a held-down arrow key. */
 const val FOCUS_MS = 130
 
-/** Follows a held key without overshooting or lagging behind it. */
+/** How a list glides to a new place, one press at a time. */
 val Glide = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 520f)
+
+/**
+ * True while an arrow is held down and its repeats come in (set by MainActivity, from the second step of a
+ * hold to the key's release). The repeats come every 50 ms or so: a list gliding after them ran nearly two
+ * steps behind the focus and went on sliding after the key was let go, and a highlight that takes 130 ms to
+ * come on never came on fully. Meanwhile, what follows the focus jumps to it ([following]); a single press
+ * still glides.
+ */
+object KeyHold {
+    var on by mutableStateOf(false)
+}
+
+/**
+ * [spec], or straight to the new value while an arrow is held (see [KeyHold]). Read without being watched: it
+ * only matters to what is moving, which is being built again anyway because the focus moved (the key sets the
+ * hold before it moves the focus), and watched it rebuilt every poster on screen as a hold began and ended.
+ */
+@Composable
+fun <T> following(spec: AnimationSpec<T>): AnimationSpec<T> =
+    if (androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { KeyHold.on }) snap() else spec
 
 /** 0 → 1 as the item gains the focus. */
 @Composable
-fun focusFraction(focused: Boolean): Float = animateFloatAsState(if (focused) 1f else 0f, tween(FOCUS_MS), label = "focus").value
+fun focusFraction(focused: Boolean): Float = animateFloatAsState(if (focused) 1f else 0f, following(tween(FOCUS_MS)), label = "focus").value
 
 /**
  * What the item in focus is made of: a pane of bright glass, not a white slab. It is lit from inside
@@ -82,12 +104,12 @@ val FOCUS_GLASS = Color.White.copy(alpha = .24f)
 /** Background of a focusable item: brightens to [FOCUS_GLASS] when focused, back to [idle] when not. */
 @Composable
 fun fill(focused: Boolean, idle: Color = Color.Transparent): Color =
-    animateColorAsState(if (focused) FOCUS_GLASS else idle, tween(FOCUS_MS), label = "fill").value
+    animateColorAsState(if (focused) FOCUS_GLASS else idle, following(tween(FOCUS_MS)), label = "fill").value
 
 /** Text colour that goes with [fill]: full white in focus. */
 @Composable
 fun onFill(focused: Boolean, idle: Color = T.Text): Color =
-    animateColorAsState(if (focused) T.Text else idle, tween(FOCUS_MS), label = "onFill").value
+    animateColorAsState(if (focused) T.Text else idle, following(tween(FOCUS_MS)), label = "onFill").value
 
 /** Lays the bright glass over a panel (glass or solid) as it takes the focus. Put it right after `panel()`. */
 @Composable
@@ -96,7 +118,7 @@ fun Modifier.focusFill(focused: Boolean): Modifier = background(Color.White.copy
 /** The solid white of a main action button in focus, and the ink that is read on it (with `Tint(focused, solid = true)`). */
 @Composable
 fun solidFill(focused: Boolean, idle: Color = Color.Transparent): Color =
-    animateColorAsState(if (focused) Color.White else idle, tween(FOCUS_MS), label = "solidFill").value
+    animateColorAsState(if (focused) Color.White else idle, following(tween(FOCUS_MS)), label = "solidFill").value
 
 @Composable
 fun Modifier.solidFocusFill(focused: Boolean): Modifier = background(Color.White.copy(alpha = focusFraction(focused)))
@@ -144,8 +166,8 @@ fun SlidingList(
 ) {
     val pitch = rowHeight + gap
     val top = windowTop(focus, count, visible, lead)
-    val scroll = animateFloatAsState(top.toFloat(), Glide, label = "scroll")
-    val cursorAt = animateFloatAsState(focus.toFloat(), Glide, label = "cursor")
+    val scroll = animateFloatAsState(top.toFloat(), following(Glide), label = "scroll")
+    val cursorAt = animateFloatAsState(focus.toFloat(), following(Glide), label = "cursor")
     val cursorAlpha = animateFloatAsState(if (cursor && count > 0) 1f else 0f, tween(FOCUS_MS), label = "cursorAlpha")
     // Recompose only when the window crosses a row, not on every frame of the glide.
     val first by remember { derivedStateOf { floor(scroll.value).toInt() } }

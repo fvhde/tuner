@@ -321,7 +321,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.MatchCards(app: AppSt
     val featured = rows[0].first.isEmpty()
     // How far the rows above the one in focus have slid out of the way.
     val top = if (fr == 0) 0 else (if (featured) FEATURED_H + ROW_GAP else 0) + (fr - if (featured) 1 else 0) * (SHELF_H + ROW_GAP)
-    val slid by animateFloatAsState(top.toFloat(), Glide, label = "cards")
+    val slid by animateFloatAsState(top.toFloat(), following(Glide), label = "cards")
     // The rows are cut where they slide out at the top and bottom. Sideways and at the top the cut is set a
     // little outside the cards: a card in focus grows and has a halo, and cut flush it lost its left edge.
     Box(Modifier.weight(1f).fillMaxWidth().outset(CARD_ROOM.dp).clipToBounds().padding(start = CARD_ROOM.dp, end = CARD_ROOM.dp, top = CARD_ROOM.dp)) {
@@ -455,7 +455,7 @@ private fun MatchCard(app: AppState, f: Fixture, focused: Boolean, modifier: Mod
 @Composable
 private fun Shelf(app: AppState, row: Int, title: String, list: List<Fixture>, focus: Int, at: Int) {
     val first = windowTop(at, list.size, 5, lead = 2)
-    val slid by animateFloatAsState(first.toFloat(), Glide, label = "shelf")
+    val slid by animateFloatAsState(first.toFloat(), following(Glide), label = "shelf")
     Column(Modifier.height(SHELF_H.dp)) {
         Box(Modifier.height(30.dp).padding(start = 4.dp), contentAlignment = Alignment.TopStart) { Tx(title, 14, 800, text(.75f), spacing = .06f) }
         Box(Modifier.fillMaxWidth().height(CARD_H.dp)) {

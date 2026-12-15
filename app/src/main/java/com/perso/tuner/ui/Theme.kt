@@ -146,7 +146,7 @@ fun Ic(icon: ImageVector, size: Int, tint: Color = LocalFg.current, modifier: Mo
 @Composable
 fun Tint(focused: Boolean, solid: Boolean = false, content: @Composable () -> Unit) {
     // The colours fade with the fill behind them, so a solid button is never white-on-white on the way.
-    val f by animateFloatAsState(if (focused) 1f else 0f, tween(FOCUS_MS), label = "tint")
+    val f by animateFloatAsState(if (focused) 1f else 0f, following(tween(FOCUS_MS)), label = "tint")
     CompositionLocalProvider(
         LocalFg provides if (solid) lerp(T.Text, T.Ink, f) else T.Text,
         LocalSub provides if (solid) lerp(T.Sub, T.SubInk, f) else lerp(T.Sub, T.Text.copy(alpha = .94f), f),

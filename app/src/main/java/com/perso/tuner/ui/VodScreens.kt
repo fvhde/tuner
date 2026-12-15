@@ -46,6 +46,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.size.Precision
+import coil.size.Scale
 import com.perso.tuner.data.PosterItem
 import com.perso.tuner.data.parseTitle
 import com.perso.tuner.text.Lang
@@ -127,6 +131,31 @@ private fun Chooser(label: String, value: String, focused: Boolean, onTap: () ->
     }
 }
 
+/**
+ * Asks for the posters of the rows the list is about to slide to, so that they are in memory when they come into
+ * view instead of being fetched as they scroll in. The list itself builds one row above the two on screen and two
+ * below; these are the three after those and two before. Asked for at the size and crop the poster will ask
+ * for (`Cover`), so that it finds them. Nothing is asked for while an arrow is held: those rows go by faster
+ * than they could arrive, and would only hold up the ones on screen.
+ */
+@Composable
+private fun PrefetchPosters(items: List<PosterItem>, row: Int, cols: Int, shelf: String?) {
+    val context = LocalContext.current
+    val (w, h) = with(LocalDensity.current) { 168.dp.roundToPx() to 252.dp.roundToPx() }
+    val asked = remember(shelf) { HashSet<String>() }
+    val holding = KeyHold.on
+    LaunchedEffect(shelf, row, cols, items.size, holding) {
+        if (holding) return@LaunchedEffect
+        for (r in listOf(row + 4, row + 5, row + 6, row - 2, row - 3)) {
+            if (r < 0) continue
+            for (i in r * cols until minOf(items.size, (r + 1) * cols)) {
+                val url = items[i].poster?.takeIf { it.isNotBlank() && asked.add(it) } ?: continue
+                context.imageLoader.enqueue(ImageRequest.Builder(context).data(url).size(w, h).scale(Scale.FILL).precision(Precision.INEXACT).build())
+            }
+        }
+    }
+}
+
 @Composable
 fun BrowseScreen(app: AppState, isMovies: Boolean) {
     val vod = app.vod
@@ -143,6 +172,7 @@ fun BrowseScreen(app: AppState, isMovies: Boolean) {
     // was a new lambda at every key, and every poster on screen was built again for it (only two change).
     val tree = st.tree
     val gridFocus = if (st.z == "grid" && app.dock == null) st.i else -1
+    PrefetchPosters(items, st.i / cols, cols, shelf?.id)
     Row(Modifier.fillMaxSize().padding(start = 20.dp, top = 20.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.width(280.dp).fillMaxHeight().panel().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             SlidingList(

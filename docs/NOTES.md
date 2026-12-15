@@ -60,6 +60,20 @@ schedule, and the first sessions are slower. `./gradlew testDebugUnitTest` runs 
   ends by the clock's time so that a pause can't end it with a jump). With the small window on, the
   slowest frames after a key (99th percentile) went from 150 ms to 101 in Films and Football and
   from 150 to 129 on Home, and the main thread's work in Football halved.
+  A held arrow: the repeats come every 50 ms or so, and the focus keeps up with them (Compose takes
+  all the steps made between two frames at once), but a list gliding after them ran nearly two steps
+  behind and went on sliding after the key was let go, and a highlight taking 130 ms never came fully
+  on. From a hold's first repeat to its release (`KeyHold`, set in `MainActivity.dispatchKeyEvent`),
+  what follows the focus jumps to it (`following`): lists, cursors, highlights, the football rows; a
+  single press still glides. And the posters of the rows the list is about to reach are asked for
+  ahead (`PrefetchPosters`: three rows past the ones the list builds, two before), at the size and
+  crop `Cover` asks for so that it finds them; not during a hold, whose rows go by too fast.
+  `adb shell am start -n com.perso.tuner/.MainActivity --es test_hold "DOWN 1500"` holds an arrow
+  (`input keyevent` can't), its repeats paced like a remote's, its release marked in a system trace.
+  Measured on the phone against the same build without either change: after a one-second hold in
+  Films the screen was still 36 ms after the release instead of 832 (same poster reached), and
+  after three quick presses down a folder never opened, no poster was missing instead of three to
+  six of the six in the row that had just come into view.
 - The background painted where no picture plays is chosen in Settings › Appearance: six styles
   (Glow, Aurora, Gradient, Horizon, Plain, Black) and a colour, Automatic or one of seven for every
   screen. They are drawn once at thumbnail size and cached (`artBitmap` in `ui/Theme`).

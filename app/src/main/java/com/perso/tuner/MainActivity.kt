@@ -127,6 +127,38 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         app.onStop()
+        // A key let go of in another app never reaches this one.
+        com.perso.tuner.ui.KeyHold.on = false
+    }
+
+    /**
+     * Holds an arrow down for a while ("DOWN 3000"), as a remote held down would: the first press, then its
+     * repeats at the pace the system gives them. Each is queued on the main thread for its own time, so like
+     * real ones they wait behind a frame that runs long.
+     */
+    private fun holdKey(spec: String) {
+        val parts = spec.trim().split(' ')
+        val name = parts[0].uppercase()
+        // "DOWN" as well as Android's own "DPAD_DOWN".
+        val code = listOf("KEYCODE_$name", "KEYCODE_DPAD_$name").map(KeyEvent::keyCodeFromString).firstOrNull { it != KeyEvent.KEYCODE_UNKNOWN } ?: return
+        val length = parts.getOrNull(1)?.toLongOrNull() ?: 2_000L
+        val main = android.os.Handler(mainLooper)
+        val start = android.os.SystemClock.uptimeMillis() + 300
+        var at = start
+        var n = 0
+        while (at < start + length) {
+            val time = at
+            val count = n
+            main.postAtTime({ dispatchKeyEvent(KeyEvent(start, time, KeyEvent.ACTION_DOWN, code, count)) }, time)
+            at = if (n == 0) start + android.view.ViewConfiguration.getKeyRepeatTimeout() else at + android.view.ViewConfiguration.getKeyRepeatDelay()
+            n++
+        }
+        // Marked in a system trace, to measure what goes on moving after the key is let go.
+        main.postAtTime({
+            android.os.Trace.beginSection("test_hold release")
+            dispatchKeyEvent(KeyEvent(start, start + length, KeyEvent.ACTION_UP, code, 0))
+            android.os.Trace.endSection()
+        }, start + length)
     }
 
     /**
@@ -147,6 +179,8 @@ class MainActivity : ComponentActivity() {
         // … --es test_no_decoder video/hevc   (plays as a TV with no decoder of its own for that kind of video would; "none" undoes it)
         extras.getString("test_no_decoder")?.let { app.player.hiddenDecoder = it.takeIf { m -> '/' in m } }
         extras.getString("test_url")?.let { app.playTest(it, extras.getString("test_alt")) }
+        // … --es test_hold "DOWN 3000"   (holds an arrow that long: `input keyevent` can't hold a key down)
+        extras.getString("test_hold")?.let(::holdKey)
         val name = extras.getString("name").orEmpty()
         extras.getString("m3u")?.let { return Playlist(Playlist.M3U, name.ifEmpty { tr("My playlist") }, url = it, epgUrl = extras.getString("epg").orEmpty()) }
         val server = extras.getString("server")?.let(::normalizeServer) ?: return null
@@ -216,9 +250,12 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> Key.PlayPause
             else -> return super.dispatchKeyEvent(event)
         }
+        // Back and the channel keys act once per press; the arrows repeat while held.
+        val repeats = k == Key.Up || k == Key.Down || k == Key.Left || k == Key.Right
+        // Held from its first repeat to its release: what follows the focus jumps meanwhile (see KeyHold).
+        val held = down && repeats && event.repeatCount > 0
+        if (com.perso.tuner.ui.KeyHold.on != held) com.perso.tuner.ui.KeyHold.on = held
         if (down) {
-            // Back and the channel keys act once per press; the arrows repeat while held.
-            val repeats = k == Key.Up || k == Key.Down || k == Key.Left || k == Key.Right
             if (event.repeatCount == 0 || repeats) {
                 if (!app.key(k) && k == Key.Back) finish()
             }
