@@ -113,7 +113,7 @@ fun listingSql(movies: Boolean, category: String, sort: CatalogueSort, lang: Str
  */
 fun recentMoviesSql(limit: Int): Sql = Sql(
     "SELECT id, name, poster, rating, year, COUNT(*) AS copies, groupKey, MAX(added) AS k " +
-        "FROM (SELECT * FROM movie ORDER BY added DESC, sort LIMIT ?) GROUP BY $FILM ORDER BY k DESC, sort LIMIT ?",
+        "FROM (SELECT * FROM movie WHERE $IN_SHOWN_FOLDER ORDER BY added DESC, sort LIMIT ?) GROUP BY $FILM ORDER BY k DESC, sort LIMIT ?",
     listOf(limit * 3, limit),
 )
 

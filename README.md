@@ -16,7 +16,7 @@ Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from 
 ## What it does
 
 **TV that stays out of your way**
-- Your provider's folders, plus your own: hold OK on a channel to save it to one.
+- Your provider's folders, plus your own: hold OK on a channel, film or series to save it to one. Settings › Folders renames, reorders, takes off Home or deletes your folders, and hides the provider's folders of channels, films or series you never watch.
 - A guide per folder, and the five channels you watched last one click away.
 - *Tonight* takes the guide to this evening's programmes, and Search finds a programme by its title and says when it is on.
 - When a stream drops, Tuner reconnects by itself and keeps trying.
@@ -24,6 +24,7 @@ Tuner is an IPTV player for Android TV and Google TV. Give it the playlist from 
 - Voices out of step with lips? The last button of the playback bar moves the sound, and shows what is playing and how.
 - The same button reshapes a picture that comes too thin, too wide or with black bars, and has a night sound that lifts voices and holds loud passages down.
 - Close to live (Settings › Playback): live TV catches up with what the provider is sending, to within a few seconds, so the neighbours don't cheer first.
+- Catch-up, on the channels your provider keeps: ↺ on the playback bar starts the programme on now from its beginning, ◀◀ ▶▶ move a minute through it, a pause of more than a minute picks up where it stopped, and a match that has begun has *From kick-off* in its menu. Tuner works out by itself how your provider wants to be asked (Settings › Playlist says what it found), and when a channel's archive turns out empty it plays the same channel in another quality.
 - Leave the picture for Football, films, series, search or settings and the channel goes on in a small window in a corner. OK on it at the end of the top bar (or ▶‖) brings it back full screen. Settings › Playback sizes it (large is an eighth of the screen) or turns it off.
 
 **Movies and series**
@@ -74,6 +75,7 @@ When a new version is out, Tuner tells you and Settings › About installs it. N
 | **▶** on live TV | The match panel, when a match is on |
 | **▼** on live TV | The other matches' scores, while some are being played |
 | **◀ ▶** in a movie | Skip back or forward. Hold to go faster |
+| **▶‖** on live TV | Pause. After more than a minute, on a channel your provider keeps, it plays on from where it stopped |
 
 ## Thanks
 

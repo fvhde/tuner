@@ -27,4 +27,17 @@ class TrackNamesTest {
         assertNull(TunerPlayer.languageLabel("und"))
         assertNull(TunerPlayer.languageLabel(null))
     }
+
+    @Test
+    fun `a language written with its family or in three letters is named all the same`() {
+        // As ExoPlayer writes Croatian, Serbian and Bosnian: Serbo-Croatian, then the language.
+        assertEquals("hrvatski", TunerPlayer.languageLabel("hbs-hrv"))
+        assertEquals("српски", TunerPlayer.languageLabel("hbs-srp"))
+        assertEquals("hrvatski", TunerPlayer.languageLabel("hrv"))
+        assertEquals("français", TunerPlayer.languageLabel("fra"))
+        // A region after the language.
+        assertEquals("português", TunerPlayer.languageLabel("pt-br"))
+        // Unknown: the code as it came.
+        assertEquals("xyz-abc", TunerPlayer.languageLabel("xyz-abc"))
+    }
 }

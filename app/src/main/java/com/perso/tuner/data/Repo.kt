@@ -124,6 +124,15 @@ class Repo(context: Context) {
         private set
     var library by mutableStateOf(Library.EMPTY)
         private set
+
+    /**
+     * How this provider's archive is asked (Prefs.catchupForm: "path", "php", "m3u", "" not found out yet, "none"),
+     * held as state so that what shows it (Settings, the playback buttons) follows when the detector learns it.
+     */
+    private var catchupFormState by mutableStateOf<String?>(null)
+    var catchupForm: String
+        get() = catchupFormState ?: prefs.catchupForm
+        set(v) { prefs.catchupForm = v; catchupFormState = v }
     var favs by mutableStateOf(emptyList<UserFolder>())
         private set
     var sync by mutableStateOf(SyncState())
@@ -144,6 +153,35 @@ class Repo(context: Context) {
     private val seriesInfo = HashMap<Int, SeriesInfo>()
 
     fun xtream(): XtreamApi? = playlist?.takeIf { it.isXtream }?.let { XtreamApi(http, it) }
+
+    /**
+     * What an address sends, from its first bytes (catch-up checks a past programme this way before playing it). A
+     * provider may say it keeps a channel and send nothing for it: an empty answer, a page of text, or a refusal.
+     */
+    suspend fun sniff(url: String): Sniff = withContext(Dispatchers.IO) {
+        runCatching {
+            sniffer.newCall(Request.Builder().url(url).build()).execute().use { res ->
+                if (!res.isSuccessful) return@use Sniff.EMPTY
+                val head = ByteArray(564)
+                val input = res.body?.byteStream() ?: return@use Sniff.EMPTY
+                var n = 0
+                while (n < head.size) { val k = input.read(head, n, head.size - n); if (k < 0) break; n += k }
+                Catchup.sniffed(head, n, res.header("Content-Type"))
+            }
+        }.getOrElse { Sniff.FAILED }
+    }
+
+    /** The same client, held to a few seconds: a check must not keep the picture waiting. */
+    private val sniffer by lazy { http.newBuilder().callTimeout(8, TimeUnit.SECONDS).build() }
+
+    /**
+     * The zone an Xtream server counts in, asked of it when not known yet (a playlist loaded before Tuner kept it).
+     * A call to the provider's API, not a stream: it doesn't take the connection.
+     */
+    suspend fun ensureCatchupZone() = withContext(Dispatchers.IO) {
+        if (prefs.catchupZone.isNotBlank()) return@withContext
+        runCatching { xtream()?.account()?.timezone }.getOrNull()?.let { prefs.catchupZone = it }
+    }
 
     /** First read at launch: credentials (slow keystore), then the stored channels and folders. */
     suspend fun load() {
@@ -309,6 +347,8 @@ class Repo(context: Context) {
                 // Another provider reuses the same channel ids for other channels: its stored guide must go.
                 val old = playlist
                 val sameProvider = old != null && old.type == p.type && old.server == p.server && old.user == p.user && old.url == p.url
+                // What was found out about another provider's catch-up says nothing of this one's.
+                if (!sameProvider) catchupForm = ""
                 db.withTransaction {
                     if (!sameProvider) { dao.deleteAllProgrammes(); dao.deleteEpgStates() }
                     dao.deleteCategories(LIVE)
@@ -336,7 +376,8 @@ class Repo(context: Context) {
 
     private suspend fun fetchXtream(p: Playlist): Triple<List<Category>, List<Channel>, String?> {
         val api = XtreamApi(http, p)
-        api.account()
+        // The zone the server counts in: a past programme's start is asked for in it (catch-up).
+        api.account().timezone?.let { prefs.catchupZone = it }
         progress { it.copy(connected = true) }
         val cats = api.liveCategories()
         progress { it.copy(folders = cats.size) }
@@ -353,7 +394,7 @@ class Repo(context: Context) {
                 channels += Channel(
                     key = "x:${s.id}", num = num, name = channelName(s.name), logo = s.icon, epgId = s.epgId,
                     categoryKey = "$LIVE:${cat ?: NONE}", streamId = s.id, url = null,
-                    sort = channels.size, archive = s.archive,
+                    sort = channels.size, archive = s.archive, archiveDays = s.archiveDays,
                 )
             }
         }
@@ -391,7 +432,10 @@ class Repo(context: Context) {
                     var key = "m:" + fnv64(e.url)
                     while (!keys.add(key)) key += "+"
                     val num = e.number?.takeIf { it > 0 && usedNumbers.add(it) } ?: (channels.size + 1).also { usedNumbers.add(it) }
-                    channels += Channel(key, num, channelName(e.name), e.logo, e.tvgId, cat.key, null, e.url, channels.size)
+                    channels += Channel(
+                        key, num, channelName(e.name), e.logo, e.tvgId, cat.key, null, e.url, channels.size,
+                        archive = e.catchup != null, archiveDays = e.catchupDays, catchup = e.catchup,
+                    )
                 }
             }
             progress { it.copy(folders = categories.size, channels = channels.size) }
@@ -399,12 +443,39 @@ class Repo(context: Context) {
         }
     }
 
+    /** Hides or shows a provider folder: of channels ("live:…"), films ("vod:…") or series ("series:…"). */
     suspend fun setHidden(key: String, hidden: Boolean) {
-        library = withContext(Dispatchers.IO) { dao.setCategoryHidden(key, hidden); readLibrary() }
+        withContext(Dispatchers.IO) { dao.setCategoryHidden(key, hidden) }
+        reread(key.substringBefore(':'))
     }
 
-    suspend fun setAllHidden(hidden: Boolean) {
-        library = withContext(Dispatchers.IO) { dao.setAllCategoriesHidden(LIVE, hidden); readLibrary() }
+    /** Every provider folder of one [kind] (LIVE, VOD or SERIES) hidden, or shown. */
+    suspend fun setAllHidden(kind: String, hidden: Boolean) {
+        withContext(Dispatchers.IO) { dao.setAllCategoriesHidden(kind, hidden) }
+        reread(kind)
+    }
+
+    private suspend fun reread(kind: String) {
+        if (kind == LIVE) library = withContext(Dispatchers.IO) { readLibrary() }
+        else vod = withContext(Dispatchers.IO) { readVodIndex() }
+    }
+
+    suspend fun renameFolder(id: Long, name: String) {
+        favs = withContext(Dispatchers.IO) { dao.renameFolder(id, name); readFavs() }
+    }
+
+    /** Moves a folder of the viewer's one place up ([by] -1) or down (+1) among theirs. False when it can't go further. */
+    suspend fun moveFolder(id: Long, by: Int): Boolean {
+        val order = favs.map { it.id }.toMutableList()
+        val at = order.indexOf(id)
+        val to = at + by
+        if (at < 0 || to !in order.indices) return false
+        order.add(to, order.removeAt(at))
+        favs = withContext(Dispatchers.IO) {
+            db.withTransaction { order.forEachIndexed { i, f -> dao.setFolderSort(f, i) } }
+            readFavs()
+        }
+        return true
     }
 
     /** Adds the item to the folder, or removes it when it is already there. Returns true when added. */

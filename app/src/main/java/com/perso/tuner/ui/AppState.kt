@@ -7,8 +7,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.perso.tuner.BuildConfig
+import android.util.Log
 import com.perso.tuner.data.AppRelease
+import com.perso.tuner.data.Catchup
+import com.perso.tuner.data.CatchupUrl
+import com.perso.tuner.data.Category
 import com.perso.tuner.data.Channel
+import com.perso.tuner.data.LIVE
+import com.perso.tuner.data.SERIES
+import com.perso.tuner.data.UserFolder
+import com.perso.tuner.data.VOD
 import com.perso.tuner.data.Epg
 import com.perso.tuner.data.Fixture
 import com.perso.tuner.data.FolderRef
@@ -17,6 +25,8 @@ import com.perso.tuner.data.NATIONAL_IDS
 import com.perso.tuner.data.NATIONAL_TABLES
 import com.perso.tuner.data.TABLE_COMPETITIONS
 import com.perso.tuner.data.Playlist
+import com.perso.tuner.data.Sniff
+import com.perso.tuner.data.guideName
 import com.perso.tuner.data.Prog
 import com.perso.tuner.data.Reminder
 import com.perso.tuner.data.decodeReminders
@@ -78,7 +88,15 @@ data class PlayState(
     /** The list of sound tracks ("aud") or of subtitles ("sub") is up, with the focus on its line [pickI]; null while neither is. */
     val pick: String? = null,
     val pickI: Int = 0,
+    /** Set while the channel plays a past programme from the provider's archive (catch-up); null for live. */
+    val shift: Shift? = null,
 )
+
+/**
+ * A past programme of the channel being played (catch-up, see data/Catchup.kt): asked for from [from] (the moment, to
+ * the minute), the programme on then being [start] to [end], [title]. What plays is [from] plus the player's position.
+ */
+data class Shift(val from: Long, val start: Long, val end: Long, val title: String)
 
 /** One line of the player's "More" panel. [adjust]: ◀ ▶ change its value. */
 data class MoreRow(val icon: ImageVector, val label: String, val value: String, val hint: String, val act: String, val adjust: Boolean = false)
@@ -94,7 +112,12 @@ const val SCORES_PER_PAGE = 8
  */
 val PICTURE_MODES = listOf("As sent", "Fill the screen", "Zoom", "16:9", "4:3")
 
-data class SettingsState(val z: String = "cat", val nav: Int = 0, val cat: Int = 0, val i: Int = 0)
+/**
+ * [page]: a page inside a section (Settings › Folders has one per folder of the viewer's, "u:<id>", and one per kind
+ * of provider folder, LIVE, VOD and SERIES); "" for the section itself. [back] is the row the page was opened from.
+ * [sure]: the folder whose "Delete" has been pressed once, waiting for the second press.
+ */
+data class SettingsState(val z: String = "cat", val nav: Int = 0, val cat: Int = 0, val i: Int = 0, val page: String = "", val back: Int = 0, val sure: Long = 0)
 data class SetupState(
     val step: Int = 1,
     val type: Int = 1,
@@ -197,6 +220,9 @@ val LANGUAGES = listOf("fr", "en", "es", "de", "it", "pt", "ar")
 fun languageName(code: String): String = java.util.Locale(code).let { it.getDisplayLanguage(it) }.replaceFirstChar { c -> c.uppercase() }
 
 const val MINUTE = 60_000L
+
+/** The log tag of catch-up: what was asked of the archive, and how it went (never an address: they hold the login). */
+private const val CATCHUP_TAG = "TunerCatchup"
 const val GUIDE_WINDOW = 150 * MINUTE
 const val GUIDE_ROWS = 7
 const val CHANNEL_ROWS = 8
@@ -332,6 +358,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     var lastCh by mutableStateOf<String?>(null)
         private set
     var showClock by mutableStateOf(true)
+
+    /** The viewer's folders kept off Home (Settings › Folders › a folder › Show on Home). */
+    var offHome by mutableStateOf(emptySet<Long>())
 
     /** Settings › Playback: live TV goes on in a small window on the screens that used to stop it (see [miniWindow]). */
     var miniOn by mutableStateOf(true)
@@ -501,6 +530,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             repo.load()
             Lang.choice = repo.prefs.language
             showClock = repo.prefs.showClock
+            offHome = repo.prefs.offHome
             miniOn = repo.prefs.miniWindow
             miniSize = repo.prefs.miniSize
             motion = repo.prefs.motion
@@ -549,7 +579,12 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             while (true) { delay(15_000); now = System.currentTimeMillis() }
         }
         scope.launch {
-            while (true) { delay(1000); if (screen == Screen.Play && play.vod != null) vod.tick() }
+            while (true) {
+                delay(1000)
+                if (screen == Screen.Play && play.vod != null) vod.tick()
+                // A past programme: where it has got to, for its progress line.
+                if (screen == Screen.Play && play.shift != null) player.tick()
+            }
         }
         scope.launch {
             delay(4000)
@@ -777,10 +812,21 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     private val hasAltFormat get() = repo.playlist?.isXtream == true
     private val otherFormat get() = if (liveFormat == "ts") "m3u8" else "ts"
 
-    fun osdButtons(): List<OsdButton> = if (play.vod != null) vod.osdButtons() else listOfNotNull(
+    fun osdButtons(): List<OsdButton> = if (play.vod != null) vod.osdButtons() else if (play.shift != null) listOfNotNull(
+        // A past programme: a minute back or on, pause, back to live.
+        OsdButton(Icons.Rewind, tr("1 min"), "back1"),
+        OsdButton(if (player.paused) Icons.Play else Icons.Pause, "", "pause"),
+        OsdButton(Icons.Forward, tr("1 min"), "fwd1"),
+        OsdButton(Icons.Tv, tr("Live"), "live"),
+        OsdButton(Icons.Subtitles, player.subtitleLabel ?: tr("Subtitles off"), "sub"),
+        OsdButton(Icons.Audio, player.audioLabel ?: tr("Audio"), "aud"),
+        OsdButton(Icons.Tune, "", "more"),
+    ) else listOfNotNull(
         OsdButton(Icons.Prev, "", "prev"),
         OsdButton(if (player.paused) Icons.Play else Icons.Pause, "", "pause"),
         OsdButton(Icons.Next, "", "next"),
+        // The programme on now, from its beginning, when the provider keeps this channel.
+        OsdButton(Icons.Replay, tr("From the start"), "restart").takeIf { restartable(channel(play.ch)) != null },
         // Only while this channel is showing football (see matchOnOffer).
         OsdButton(Icons.Football, tr("Match"), "match").takeIf { matchOnOffer() != null },
         OsdButton(Icons.Clock, tr("Recent"), "recent"),
@@ -981,7 +1027,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
 
     fun errorRows(): List<ErrorRow> = buildList {
         add(ErrorRow(Icons.Sync, tr("Retry"), "", "retry"))
-        if (hasAltFormat && play.vod == null) {
+        if (play.shift != null) add(ErrorRow(Icons.Tv, tr("Back to live"), "", "live"))
+        else if (hasAltFormat && play.vod == null) {
             val next = if (play.alt) liveFormat else otherFormat
             add(ErrorRow(Icons.Shuffle, tr("Try the %s stream", if (next == "ts") "MPEG-TS" else "HLS"), tr("other format"), "alt"))
         }
@@ -1020,7 +1067,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             repo.prefs.recentChannels = recents.map { "${it.first}\t${it.second.orEmpty()}" }
         }
         if (prev != c.key || watchSince == 0L) watchSince = t
-        play = play.copy(ch = c.key, folder = f, osd = true, sw = false, ei = 0, alt = false, vod = null, more = -1, scores = false, pick = null)
+        play = play.copy(ch = c.key, folder = f, osd = true, sw = false, ei = 0, alt = false, vod = null, more = -1, scores = false, pick = null, shift = null)
         if (!zapping) play = play.copy(btn = homeButton())
         lastCh = c.key
         repo.prefs.lastChannel = c.key
@@ -1048,10 +1095,293 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         }
     }
 
+    // ---------------------------------------------------------------- catch-up (the provider's archive, see data/Catchup.kt)
+
+    /** The zone the provider's server counts in, as it said; this device's when it didn't. */
+    private val catchupZone: java.util.TimeZone
+        get() = repo.prefs.catchupZone.takeIf { it.isNotBlank() }?.let { java.util.TimeZone.getTimeZone(it) } ?: java.util.TimeZone.getDefault()
+
+    /**
+     * True when what [c] showed from [start] can be played again: the provider says it keeps it, catch-up works with
+     * this provider, and the channel's archive hasn't been found empty.
+     */
+    fun canReplay(c: Channel?, start: Long): Boolean =
+        c != null && repo.playlist != null && c.key !in noArchive && Catchup.keeps(c, start, System.currentTimeMillis(), repo.catchupForm)
+
+    /** The programme on [c] now, when it can be started again from its beginning (begun two minutes ago at least). */
+    fun restartable(c: Channel?): Prog? {
+        val t = System.currentTimeMillis()
+        val p = c?.let { epg.cache[it.key]?.at(t) } ?: return null
+        return p.takeIf { t - it.start >= 2 * MINUTE && canReplay(c, it.start) }
+    }
+
+    /** The addresses tried for the past programme playing, to tell which way of asking worked. */
+    private var catchupTried = emptyList<CatchupUrl>()
+    private var catchupWatch: Job? = null
+
+    /** Past programmes that didn't come since Tuner started, while catch-up had never worked with this provider. */
+    private var catchupMisses = 0
+
+    /** Times the past programme playing was cut and asked for again. */
+    private var archiveCuts = 0
+
+    /**
+     * Channels the provider says it keeps but whose archive sent nothing, since Tuner started: not offered again.
+     * And channels whose past came from the same channel in another quality instead (FHD's from HD's, say).
+     */
+    private var noArchive by mutableStateOf(emptySet<String>())
+    private val archiveVia = HashMap<String, String>()
+
+    /**
+     * [c] in its other qualities (HD, FHD, SD…: the same name once those are left out, in the same provider folder)
+     * whose archive reaches [from], the one kept longest first. A provider may keep one and not the others.
+     */
+    private fun archiveSiblings(c: Channel, from: Long): List<Channel> {
+        val name = guideName(c.name)
+        if (name.isEmpty()) return emptyList()
+        return repo.library.channels.filter { it.key != c.key && it.categoryKey == c.categoryKey && guideName(it.name) == name && canReplay(it, from) }
+            .sortedByDescending { it.archiveDays }
+    }
+
+    /** What the search of the archive found: the channel and address to play, or why there is none. */
+    private sealed interface Found {
+        data class Stream(val via: Channel, val way: CatchupUrl) : Found
+        /** [empty]: the archive answered, with nothing (rather than not at all). */
+        data class Missing(val empty: Boolean) : Found
+    }
+
+    /**
+     * The detector: asks the archive for [c] from [from], each way the provider may take, and looks at what comes
+     * back before anything plays. A provider's word about a channel's archive isn't always good: when [c]'s sends
+     * nothing, the same channel in another quality is asked. A few checks at most; the line must be free.
+     */
+    private suspend fun findArchive(p: Playlist, c: Channel, from: Long, minutes: Int): Found {
+        val via = archiveVia[c.key]
+        val candidates = (listOf(c) + archiveSiblings(c, from)).sortedBy { if (it.key == via) 0 else 1 }
+        var checks = 0
+        var answered = false
+        for (ch in candidates) for (u in Catchup.urls(p, ch, from, minutes, catchupZone, repo.catchupForm)) {
+            if (checks++ >= 6) return Found.Missing(answered)
+            val sniff = repo.sniff(u.url)
+            Log.i(CATCHUP_TAG, "asked ${if (ch.key == c.key) "the channel" else "it in another quality"} the '${u.form}' way: $sniff")
+            when (sniff) {
+                Sniff.MEDIA -> return Found.Stream(ch, u)
+                Sniff.EMPTY -> answered = true
+                Sniff.FAILED -> Unit
+            }
+        }
+        return Found.Missing(answered)
+    }
+
+    /**
+     * Plays [c] from [at] (to the minute) out of the provider's archive, the programme on then being [prog] (or, without
+     * a guide, the hours around). Its end, or a moment that is no longer past, brings the live channel back. With
+     * [settle], the stream waits for the keys to rest (◀◀ ▶▶ pressed several times): one connection, not one a press.
+     */
+    fun playFrom(c: Channel, at: Long, prog: Prog? = null, settle: Boolean = false, cut: Boolean = false) {
+        val p = repo.playlist ?: return
+        val t = System.currentTimeMillis()
+        if (at >= t - MINUTE) { backToLive(); return }
+        val from = at / MINUTE * MINUTE
+        val shown = prog ?: epg.cache[c.key]?.at(from)
+        val end = maxOf(shown?.end ?: (from + 2 * 60 * MINUTE), from + 30 * MINUTE)
+        // Asked for to the end of the programme and a little more; the server stops at what it has.
+        fun minutes(start: Long) = ((end + 15 * MINUTE - start) / MINUTE).toInt().coerceIn(10, 6 * 60)
+        // What catch-up was asked, without the addresses (they hold the login).
+        Log.i(CATCHUP_TAG, "from ${(t - from) / MINUTE} min ago, ${minutes(from)} min: days=${c.archiveDays} form='${repo.catchupForm}' zone=${catchupZone.id}")
+        if (!canReplay(c, from)) { toast(tr("This programme can't be played again")); return }
+        if (!cut) archiveCuts = 0
+        play = play.copy(
+            ch = c.key, vod = null, osd = true, sw = false, ei = 0, more = -1, scores = false, pick = null,
+            // Entering the archive, the focus goes to pause, between a minute back and a minute on.
+            btn = if (play.shift != null) play.btn else 1,
+            shift = Shift(from, shown?.start ?: from, shown?.end ?: end, shown?.title ?: c.name),
+        )
+        go(Screen.Play)
+        streamJob?.cancel()
+        catchupWatch?.cancel()
+        player.onEnded = {
+            // A stream that stops before its programme is over, and short of the present, was cut: asked for again from there.
+            player.tick()
+            val reached = shiftNow()
+            val sh = play.shift
+            if (reached != null && sh != null && reached < minOf(sh.end, System.currentTimeMillis() - 3 * MINUTE) && archiveCuts++ < 3) playFrom(c, reached, prog, cut = true)
+            else backToLive()
+        }
+        player.onArchivePlaying = { url ->
+            catchupTried.firstOrNull { it.url == url }?.form?.let { if (repo.catchupForm != it) repo.catchupForm = it }
+        }
+        streamJob = scope.launch {
+            // The line is freed first: providers take one connection, and the archive is looked at before it plays.
+            player.stop(loading = true)
+            delay(if (settle) 700 else 300)
+            // A server's zone not known yet: asked first.
+            if (p.isXtream && repo.prefs.catchupZone.isBlank()) repo.ensureCatchupZone()
+            when (val found = findArchive(p, c, from, minutes(from))) {
+                is Found.Missing -> archiveMissing(c, found.empty)
+                is Found.Stream -> {
+                    val via = found.via
+                    if (via.key != c.key) archiveVia[c.key] = via.key
+                    // The way that answered is the provider's: it comes first from now on.
+                    if (repo.catchupForm != found.way.form) repo.catchupForm = found.way.form
+                    catchupTried = Catchup.urls(p, via, from, minutes(from), catchupZone, found.way.form)
+                    player.playArchive(catchupTried.map { it.url }) { reached ->
+                        // After a cut: asked for again from the minute reached.
+                        val again = (from + reached) / MINUTE * MINUTE
+                        Catchup.urls(p, via, again, minutes(again), catchupZone, repo.catchupForm).takeIf { it.isNotEmpty() }?.let { urls ->
+                            catchupTried = urls
+                            urls.map { it.url } to (again - from)
+                        }
+                    }
+                    watchCatchup()
+                }
+            }
+        }
+        armOsd()
+    }
+
+    /**
+     * Nothing to play for [c]'s past: an archive that answered empty is this channel's (not offered again while Tuner
+     * runs); when catch-up has never worked with this provider and two programmes have come to nothing, it is taken
+     * not to work at all, and no longer offered. Either way the live channel takes over.
+     */
+    private fun archiveMissing(c: Channel, empty: Boolean) {
+        Log.i(CATCHUP_TAG, "nothing to play (${if (empty) "the archive answered empty" else "no answer"}), form '${repo.catchupForm}', misses $catchupMisses")
+        if (empty) noArchive = noArchive + c.key
+        if (repo.catchupForm.isEmpty() && ++catchupMisses >= 2) {
+            repo.catchupForm = Catchup.NONE
+            toast(tr("Your provider's archive doesn't answer: catch-up is off"))
+        } else toast(tr(if (empty) "Your provider's archive has nothing for this channel" else "This programme can't be played again"))
+        backToLive()
+    }
+
+    /** A past programme that began to play and then failed for good: the live channel takes over. */
+    private fun watchCatchup() {
+        catchupWatch?.cancel()
+        catchupWatch = scope.launch {
+            androidx.compose.runtime.snapshotFlow { player.status }.collect { status ->
+                if (play.shift == null) { catchupWatch?.cancel(); return@collect }
+                if (status !is PlayStatus.Failed) return@collect
+                Log.i(CATCHUP_TAG, "failed: ${status.detail ?: "-"}")
+                toast(tr("This programme can't be played again"))
+                backToLive()
+            }
+        }
+    }
+
+    /**
+     * The channel to see [f] again from its kick-off: the first of its channels whose archive still holds it, once it
+     * has begun. Null for a match to come, or none kept.
+     */
+    fun kickoffReplay(f: Fixture): Channel? {
+        if (f.kickoff > System.currentTimeMillis() - MINUTE) return null
+        return football.channels[f.id].orEmpty().firstOrNull { canReplay(it, f.kickoff - 2 * MINUTE) }
+    }
+
+    /** [f] from just before its kick-off, out of [c]'s archive. */
+    fun playFromKickoff(f: Fixture, c: Channel) {
+        val from = f.kickoff - 2 * MINUTE
+        val prog = epg.cache[c.key]?.at(f.kickoff) ?: Prog(from, f.kickoff + 130 * MINUTE, "${f.home.label} – ${f.away.label}", null)
+        playFrom(c, from, prog)
+    }
+
+    /**
+     * What was found out about the provider's catch-up, in Settings › Playlist: how many channels it keeps and how far
+     * back, and whether its archive answered. OK on it, after it didn't, tries again at the next past programme.
+     */
+    private fun catchupRow(channels: List<Channel>): SetRow {
+        val kept = channels.filter { it.archive }
+        val form = repo.catchupForm
+        val value = when {
+            kept.isEmpty() -> tr("None")
+            form == Catchup.NONE -> tr("Not answering")
+            else -> plural(kept.size, "%d channel", "%d channels") + " · " + tr("up to %s", plural(kept.maxOf { maxOf(1, it.archiveDays) }, "%d day", "%d days"))
+        }
+        val about = when {
+            kept.isEmpty() -> tr("Your provider keeps no channel's past programmes")
+            form == Catchup.NONE -> tr("Your provider lists past programmes but didn't send them. OK tries again.")
+            form.isEmpty() -> tr("Your provider's archive, checked the first time a past programme is played")
+            else -> tr("From the start, a minute back, from kick-off")
+        }
+        return SetRow(tr("Catch-up"), about, "value", value) {
+            if (form == Catchup.NONE) { repo.catchupForm = ""; catchupMisses = 0; toast(tr("Catch-up will be tried again")) }
+        }
+    }
+
+    /** Test hook (adb): the channel being watched, from [minutes] ago. */
+    fun testShift(minutes: Int) {
+        scope.launch {
+            while (!booted) delay(200)
+            Log.i(CATCHUP_TAG, "test: $minutes min back on ${if (channel(play.ch) == null) "no channel" else "the channel watched"}")
+            channel(play.ch)?.let { playFrom(it, System.currentTimeMillis() - minutes * MINUTE) }
+        }
+    }
+
+    /** Test hook (adb): what the archive sends for the channel watched, for each "minutesAgo:length" in [spec]. */
+    fun testWindows(spec: String) {
+        scope.launch {
+            while (!booted) delay(200)
+            val c = channel(play.ch) ?: return@launch
+            val p = repo.playlist ?: return@launch
+            val api = repo.xtream() ?: return@launch
+            // The provider takes one connection.
+            player.stop()
+            delay(1500)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                for (w in spec.split(' ').filter { ':' in it }) {
+                    val (ago, length) = w.split(':').map { it.toInt() }
+                    val from = (System.currentTimeMillis() - ago * MINUTE) / MINUTE * MINUTE
+                    for (u in Catchup.urls(p, c, from, length, catchupZone, "")) Log.i(CATCHUP_TAG, "$ago min ago for $length min, ${u.form}: ${api.sniff(u.url)}")
+                }
+            }
+            Log.i(CATCHUP_TAG, "windows done")
+        }
+    }
+
+    /** What is playing out of the archive, as a moment (ms). */
+    fun shiftNow(): Long? = play.shift?.let { it.from + player.position }
+
+    /** Back to the live channel from its archive. */
+    fun backToLive() {
+        catchupWatch?.cancel()
+        player.onEnded = null
+        val c = channel(play.ch)
+        play = play.copy(shift = null)
+        // The focus goes back to pause: where it was is another button on the live bar.
+        play = play.copy(btn = homeButton())
+        if (c != null) startStream(c, alt = false, debounce = false, force = true) else player.stop()
+        armOsd()
+    }
+
+    /** Moves through the archive by [minutes] (to the minute); past the present, back to live. */
+    fun shiftBy(minutes: Int) {
+        val c = channel(play.ch) ?: return
+        val at = (shiftNow() ?: System.currentTimeMillis()) + minutes * MINUTE
+        if (at >= System.currentTimeMillis() - MINUTE) { backToLive(); return }
+        if (!canReplay(c, at)) { toast(tr("The archive doesn't reach further back")); return }
+        playFrom(c, at, epg.cache[c.key]?.at(at), settle = true)
+    }
+
+    /** When live TV was paused on a channel whose archive keeps it: playing on starts there again. */
+    private var pausedAt = 0L
+
+    /**
+     * ▶‖ on live TV. On a channel with an archive, a pause of more than a minute carries on from where it stopped, out
+     * of the archive (a shorter one plays on from what the player holds).
+     */
+    private fun pauseLive() {
+        val c = channel(play.ch)
+        val t = System.currentTimeMillis()
+        if (play.shift != null || c == null || !canReplay(c, t - 5 * MINUTE)) { player.togglePause(); return }
+        if (!player.paused) { pausedAt = t; player.togglePause(); return }
+        if (t - pausedAt < 70_000) { player.togglePause(); return }
+        playFrom(c, pausedAt)
+    }
+
     /** A movie or an episode takes over the player screen. */
     internal fun startVod(v: VodPlay) {
         streamJob?.cancel()
-        play = play.copy(vod = v, btn = 1, osd = true, sw = false, ei = 0, bar = false, more = -1, scores = false, pick = null)
+        play = play.copy(vod = v, btn = 1, osd = true, sw = false, ei = 0, bar = false, more = -1, scores = false, pick = null, shift = null)
         go(Screen.Play)
         armOsd()
     }
@@ -1101,7 +1431,11 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         when (act) {
             "prev" -> zap(-1)
             "next" -> zap(1)
-            "pause" -> player.togglePause()
+            "pause" -> pauseLive()
+            "restart" -> if (c != null) restartable(c)?.let { playFrom(c, it.start, it) }
+            "back1" -> shiftBy(-1)
+            "fwd1" -> shiftBy(1)
+            "live" -> backToLive()
             "sub" -> if (player.subtitleCount == 0) toast(tr("No subtitles on this channel")) else openPick("sub")
             "aud" -> if (player.audioCount < 2) toast(tr("No other audio track on this channel")) else openPick("aud")
             "sw" -> openSwitcher(recent = false)
@@ -1122,6 +1456,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                 Key.Up, Key.Down -> play = p.copy(ei = (p.ei + if (k == Key.Up) -1 else 1).coerceIn(0, rows.size - 1))
                 Key.Ok -> when (rows[p.ei.coerceIn(0, rows.size - 1)].act) {
                     "retry" -> { player.retryNow(); armOsd() }
+                    "live" -> backToLive()
                     "alt" -> if (c != null) {
                         play = p.copy(alt = !p.alt, ei = 0, osd = true)
                         startStream(c, !p.alt, debounce = false, force = true); armOsd()
@@ -1168,7 +1503,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             Key.Back -> return back()
             Key.ChUp -> { zap(1); return true }
             Key.ChDown -> { zap(-1); return true }
-            Key.PlayPause -> { player.togglePause(); play = p.copy(osd = true); armOsd(); return true }
+            Key.PlayPause -> { pauseLive(); play = play.copy(osd = true); armOsd(); return true }
             Key.Menu -> { if (c != null) openSave(c); return true }
             else -> Unit
         }
@@ -1227,8 +1562,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
         return true
     }
 
-    /** The user's folders (counting everything in them, not only channels) and "All channels". */
-    fun homeFolders(): List<FolderEntry> = repo.favs.map { FolderEntry(FolderRef.User(it.id), it.name, it.keys.size) } + folders.drop(userFolderCount).take(1)
+    /** The user's folders (counting everything in them, not only channels) but those kept off Home, and "All channels". */
+    fun homeFolders(): List<FolderEntry> =
+        repo.favs.filter { it.id !in offHome }.map { FolderEntry(FolderRef.User(it.id), it.name, it.keys.size) } + folders.drop(userFolderCount).take(1)
 
     fun homeContinue() = repo.continueWatching.take(4)
 
@@ -1629,7 +1965,9 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             // The focused match's own menu: every channel showing it, its details, its reminder; above them, its two clubs.
             val match = hubFocus() ?: run { foot = st.copy(z = "list"); return true }
             val list = football.channels[match.id].orEmpty()
-            val last = list.size + if (canRemind(match)) 1 else 0
+            val replay = kickoffReplay(match)
+            val remindAt = list.size + 1
+            val last = list.size + (if (canRemind(match)) 1 else 0) + (if (replay != null) 1 else 0)
             if (st.side < 0) {
                 when (k) {
                     Key.Left -> foot = if (st.team > 0) st.copy(team = 0) else st.copy(z = "list")
@@ -1653,7 +1991,8 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                 Key.Ok -> when {
                     st.side < list.size -> playLive(list[st.side])
                     st.side == list.size -> openMatch(match.id)
-                    else -> toggleReminder(match)
+                    st.side == remindAt && canRemind(match) -> toggleReminder(match)
+                    else -> replay?.let { playFromKickoff(match, it) }
                 }
                 Key.Right, Key.Menu -> openMatch(match.id)
                 Key.Left, Key.Back -> foot = st.copy(z = "list")
@@ -1792,7 +2131,115 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
     fun openGuideFolders() { guide = guide.copy(z = "folders", fi = folderIndex(guide.folder).coerceAtLeast(0)) }
 
     /** A tap on a row of Settings: its category on the left, or one of its lines. */
-    fun tapSettingsCategory(i: Int) { settings = settings.copy(z = "cat", cat = i, i = 0) }
+    fun tapSettingsCategory(i: Int) { settings = settings.copy(z = "cat", cat = i, i = 0, page = "", sure = 0) }
+
+    // ---------------------------------------------------------------- Settings › Folders
+
+    /** What Settings' heading says: the section, and the page open in it. */
+    fun settingsTitle(): String {
+        val st = settings
+        val section = tr(SET_CATEGORIES[st.cat].name)
+        val page = when {
+            st.page == LIVE -> tr("Channel folders")
+            st.page == VOD -> tr("Movie folders")
+            st.page == SERIES -> tr("Series folders")
+            st.page.startsWith("u:") -> repo.favs.firstOrNull { "u:${it.id}" == st.page }?.name
+            else -> null
+        }
+        return if (page == null) section else "$section › $page"
+    }
+
+    private fun openSettingsPage(page: String) { settings = settings.copy(page = page, back = settings.i, i = 0, sure = 0) }
+    /** Back to the section, on the row the page was opened from: a folder moved meanwhile is followed to its new place. */
+    private fun closeSettingsPage() {
+        val st = settings
+        val moved = if (st.page.startsWith("u:")) repo.favs.indexOfFirst { "u:${it.id}" == st.page }.takeIf { it >= 0 } else null
+        settings = st.copy(page = "", i = moved ?: st.back, sure = 0)
+    }
+
+    /** "2 channels · 1 movie": what one of the viewer's folders holds. */
+    private fun contentsOf(f: UserFolder): String {
+        val c = f.keys.count { it.startsWith("c:") }
+        val m = f.keys.count { it.startsWith("m:") }
+        val x = f.keys.count { it.startsWith("s:") }
+        return listOfNotNull(
+            plural(c, "%d channel", "%d channels").takeIf { c > 0 },
+            plural(m, "%d movie", "%d movies").takeIf { m > 0 },
+            (if (x == 1) trc("one", "%d series", 1) else tr("%d series", x)).takeIf { x > 0 },
+        ).joinToString(" · ").ifEmpty { tr("Empty") }
+    }
+
+    /**
+     * Settings › Folders: the viewer's own folders, each opening its page (rename, Home, order, delete), then the
+     * provider's folders of channels, of movies and of series, each kind on a page of switches.
+     */
+    private fun folderRows(): List<SetRow> {
+        val page = settings.page
+        val lib = repo.library
+        val v = repo.vod
+        val movieCats = v.movieCategories.filter { v.count(it) > 0 }
+        val seriesCats = v.seriesCategories.filter { v.count(it) > 0 }
+        fun seriesCount(n: Int) = if (n == 1) trc("one", "%d series", 1) else tr("%d series", n)
+        fun kind(kind: String, cats: List<Category>, size: (Category) -> String, hiddenFrom: String): List<SetRow> = listOf(
+            SetRow(tr("Show all folders"), plural(cats.size, "%d provider folder", "%d provider folders"), "action") { scope.launch { repo.setAllHidden(kind, false); afterFoldersChanged() } },
+            SetRow(tr("Hide all folders"), tr("Then switch on only the ones you watch"), "action") { scope.launch { repo.setAllHidden(kind, true); afterFoldersChanged() } },
+        ) + cats.map { c ->
+            SetRow(c.name, size(c) + " · " + (if (c.hidden) hiddenFrom else tr("visible")), "toggle", on = !c.hidden) {
+                scope.launch { repo.setHidden(c.key, !c.hidden); afterFoldersChanged() }
+            }
+        }
+        when {
+            page == LIVE -> return kind(LIVE, lib.categories, { plural(lib.byCategory[it.key]?.size ?: 0, "%d channel", "%d channels") }, tr("hidden from guide, channels and switcher"))
+            page == VOD -> return kind(VOD, movieCats, { plural(v.count(it), "%d movie", "%d movies") }, tr("hidden from Movies, Recently added and Search"))
+            page == SERIES -> return kind(SERIES, seriesCats, { seriesCount(v.count(it)) }, tr("hidden from Series, Recently added and Search"))
+            page.startsWith("u:") -> return userFolderRows(page.drop(2).toLongOrNull() ?: return emptyList())
+        }
+        fun shown(cats: List<Category>) = tr("%d of %d shown", cats.count { !it.hidden }, cats.size)
+        val mine = repo.favs.map { f ->
+            SetRow(f.name, contentsOf(f) + (if (f.id in offHome) " · " + tr("not on Home") else ""), "action") { openSettingsPage("u:${f.id}") }
+        }
+        return mine.ifEmpty { listOf(SetRow(tr("Your folders"), tr("Hold OK on a channel, movie or series to put it in one"), "info")) } + listOfNotNull(
+            SetRow(tr("Channel folders"), tr("Your provider's, in the guide, Channels and the switcher"), "value", shown(lib.categories)) { openSettingsPage(LIVE) },
+            SetRow(tr("Movie folders"), tr("Your provider's, in Movies"), "value", shown(movieCats)) { openSettingsPage(VOD) }.takeIf { movieCats.isNotEmpty() },
+            SetRow(tr("Series folders"), tr("Your provider's, in Series"), "value", shown(seriesCats)) { openSettingsPage(SERIES) }.takeIf { seriesCats.isNotEmpty() },
+        )
+    }
+
+    /** One of the viewer's folders: its name, whether Home shows it, its place among theirs, and deleting it (OK twice). */
+    private fun userFolderRows(id: Long): List<SetRow> {
+        val all = repo.favs
+        val at = all.indexOfFirst { it.id == id }
+        val f = all.getOrNull(at) ?: return emptyList()
+        val onHome = id !in offHome
+        val sure = settings.sure == id
+        return listOf(
+            SetRow(tr("Rename"), f.name, "action") {
+                prompt = Prompt(tr("Folders"), tr("Rename"), f.name, tr("The folder's new name")) { name ->
+                    name.trim().takeIf { it.isNotEmpty() && it != f.name }?.let { scope.launch { repo.renameFolder(id, it) } }
+                }
+            },
+            SetRow(tr("Show on Home"), tr("Under My folders. It stays in Channels, Movies, Series and the guide."), "toggle", on = onHome) {
+                offHome = if (onHome) offHome + id else offHome - id
+                repo.prefs.offHome = offHome
+            },
+            SetRow(tr("Move up"), tr("%d of %d", at + 1, all.size), "action") { scope.launch { if (!repo.moveFolder(id, -1)) toast(tr("Already first")) } },
+            SetRow(tr("Move down"), tr("%d of %d", at + 1, all.size), "action") { scope.launch { if (!repo.moveFolder(id, 1)) toast(tr("Already last")) } },
+            SetRow(
+                tr(if (sure) "Press OK again to delete it" else "Delete folder"),
+                if (sure) contentsOf(f) + " · " + tr("only the folder goes, not what is in it") else contentsOf(f),
+                "action",
+            ) {
+                if (!sure) settings = settings.copy(sure = id)
+                else scope.launch {
+                    repo.deleteFolder(id)
+                    if (id in offHome) { offHome = offHome - id; repo.prefs.offHome = offHome }
+                    closeSettingsPage()
+                    afterFoldersChanged()
+                    toast(tr("Deleted %s", f.name))
+                }
+            },
+        )
+    }
 
     // ---------------------------------------------------------------- followed clubs and reminders
 
@@ -2152,6 +2599,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                 SetRow(tr("Update automatically"), tr("Channels, movies and series, once a day in the background while Tuner is open"), "toggle", on = autoUpdate) {
                     autoUpdate = !autoUpdate; repo.prefs.autoUpdate = autoUpdate
                 },
+                catchupRow(lib.channels),
                 SetRow(
                     tr("Second guide"), tr("A public XMLTV guide of your choice, for the channels your provider has no programmes for"),
                     "value", repo.prefs.extraGuide.let { if (it.isBlank()) tr("Not set") else it.substringAfter("://").substringBefore('/') },
@@ -2162,15 +2610,7 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
                     go(Screen.Setup); setup = SetupState(step = 1, type = if (p?.isXtream == false) 0 else 1)
                 },
             )
-            "Folders" -> listOf(
-                SetRow(tr("Show all folders"), plural(lib.categories.size, "%d provider folder", "%d provider folders"), "action") { scope.launch { repo.setAllHidden(false); afterFoldersChanged() } },
-                SetRow(tr("Hide all folders"), tr("Then switch on only the ones you watch"), "action") { scope.launch { repo.setAllHidden(true); afterFoldersChanged() } },
-            ) + lib.categories.map { c ->
-                val n = lib.byCategory[c.key]?.size ?: 0
-                SetRow(c.name, plural(n, "%d channel", "%d channels") + " · " + tr(if (c.hidden) "hidden from guide, channels and switcher" else "visible"), "toggle", on = !c.hidden) {
-                    scope.launch { repo.setHidden(c.key, !c.hidden); afterFoldersChanged() }
-                }
-            }
+            "Folders" -> folderRows()
             "Playback" -> listOfNotNull(
                 SetRow(tr("Sound language"), tr("Chosen when a channel, movie or episode comes in several languages"), "value", languageName(audioLanguage)) {
                     audioLanguage = LANGUAGES[(LANGUAGES.indexOf(audioLanguage) + 1) % LANGUAGES.size]
@@ -2367,20 +2807,24 @@ class AppState(val repo: Repo, val epg: Epg, val player: TunerPlayer, val footba
             if (k == Key.Down) { settings = st.copy(z = "cat"); return true }
             return navKey(st.nav, k) { settings = st.copy(nav = it) }
         }
+        // Back leaves a page of the section first (a folder, a kind of provider folder), then Settings.
+        if (k == Key.Back && st.z == "rows" && st.page.isNotEmpty()) { closeSettingsPage(); return true }
         if (k == Key.Back) { top(Screen.Home); home = home.copy(z = "nav", nav = 0); return true }
         val rows = settingsRows(st.cat)
+        // A folder deleted meanwhile (from here, or its page left open): back to the section.
+        if (st.page.isNotEmpty() && rows.isEmpty()) { closeSettingsPage(); return true }
         if (st.z == "cat") {
             when (k) {
-                Key.Up -> settings = if (st.cat == 0) st.copy(z = "nav", nav = navIndex(Screen.Settings)) else st.copy(cat = st.cat - 1)
-                Key.Down -> settings = st.copy(cat = minOf(SET_CATEGORIES.size - 1, st.cat + 1))
+                Key.Up -> settings = if (st.cat == 0) st.copy(z = "nav", nav = navIndex(Screen.Settings)) else st.copy(cat = st.cat - 1, page = "", sure = 0)
+                Key.Down -> settings = st.copy(cat = minOf(SET_CATEGORIES.size - 1, st.cat + 1), page = "", sure = 0)
                 Key.Right, Key.Ok -> if (rows.isNotEmpty()) settings = st.copy(z = "rows", i = 0)
                 else -> Unit
             }
             return true
         }
         when (k) {
-            Key.Up, Key.Down -> settings = st.copy(i = (st.i + if (k == Key.Up) -1 else 1).coerceIn(0, rows.size - 1))
-            Key.Left -> settings = st.copy(z = "cat")
+            Key.Up, Key.Down -> settings = st.copy(i = (st.i + if (k == Key.Up) -1 else 1).coerceIn(0, rows.size - 1), sure = 0)
+            Key.Left -> if (st.page.isNotEmpty()) closeSettingsPage() else settings = st.copy(z = "cat")
             Key.Ok -> rows.getOrNull(st.i)?.act?.invoke()
             else -> Unit
         }

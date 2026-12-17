@@ -345,6 +345,52 @@ then every few seconds, for as long as it takes.
 `adb shell am start -n com.perso.tuner/.MainActivity --es test_url URL` plays one on the TV without
 touching the playlist.
 
+## Catch-up
+
+A channel's past programmes, from the provider's archive. Nothing in it is written for one provider: what
+it needs is found out from the provider itself, and checked before anything plays (`data/Catchup.kt`,
+the catch-up part of `ui/AppState.kt`).
+
+- **What a channel keeps** comes from the playlist: Xtream's `tv_archive` and `tv_archive_duration`, an
+  M3U's `catchup`, `catchup-source`, `catchup-days` (or `timeshift`, `tvg-rec`), on the channel or as
+  defaults on the `#EXTM3U` line. The M3U conventions are those of Kodi's IPTV Simple and TiviMate:
+  `default` (the source is the whole address), `append`, `shift` (`utc` and `lutc` after the live
+  address), `flussonic`/`fs` and `xc`, with `{utc}`, `${start}`, `{duration:60}`, `{utc:Y-m-d}`…
+- **The server's time zone**: an Xtream server is asked for a start in its own local time. Its account
+  answer names a zone (`server_info.timezone`), but a name Java doesn't know silently becomes GMT, and a
+  server can name one zone and keep its clock in another. So the zone is checked against `time_now` (its
+  local clock) and `timestamp_now` (the same moment in UTC); when they disagree, or there is no name, the
+  offset the clock shows is used (`Catchup.serverZone`). A playlist loaded before Tuner kept the zone
+  asks for it the first time a past programme is played.
+- **How the server wants to be asked**: Xtream servers take `/timeshift/user/pass/minutes/start/id.ts`
+  or `/streaming/timeshift.php?…`. Both are tried; the one that answers is remembered (`Prefs.catchupForm`)
+  and comes first after that. It goes when the playlist changes provider.
+- **Checked before playing**: a provider's word about a channel isn't always good. On one provider the
+  FHD version of a channel, said to keep three days, answered every request with an empty `200 text/html`,
+  while the HD version of the same channel kept fifteen days. So the first bytes of each candidate address
+  are read (`Repo.sniff`: MPEG-TS sync bytes, `#EXTM3U`, or anything that isn't text), the channel's own
+  first, then the same channel in its other qualities: the same `guideName` in the same provider folder,
+  the one kept longest first. Six checks at most, about 50 ms each. An empty archive is the channel's:
+  it isn't offered again until Tuner restarts, and the quality that stood in is asked first next time.
+  Catch-up is taken not to work with a provider only when it has never worked and two programmes have
+  come to nothing; Settings › Playlist › Catch-up says so, and OK on it tries again.
+- **One connection**: the live stream is stopped before the archive is looked at, or the server sees two
+  connections. ◀◀ ▶▶ pressed several times make one request, after the keys rest.
+- **Playing it**: ExoPlayer can't seek in such a stream (progressive, no length: a seek starts it over),
+  so a minute back or on asks the server again from that minute, and a cut asks again from the minute
+  reached (`TunerPlayer.playArchive` and its `reopen`). The stream is asked to the end of its programme
+  and a quarter of an hour more; its end, or reaching the present, brings the live channel back.
+- **Entry points**: ↺ on the live bar (the programme on now, once it has run two minutes), ▶‖ on live TV
+  (a pause of more than a minute plays on from the archive), *From kick-off* in a match's menu (two
+  minutes before kick-off, from the first of its channels that keeps it), and on the archive's own bar
+  ◀◀ ▶▶ and *Live*.
+
+Test hooks: `--ei test_shift 20` plays the channel being watched from 20 minutes ago;
+`--es test_windows "90:30 20:45"` logs (tag `TunerCatchup`) what the archive sends for it, minutes ago
+and length, each way; `--ez test_archive true` logs what the provider says it keeps. None of them logs
+an address: they hold the login. The TV's log buffer turns over in about a minute, so stream it
+(`adb logcat -v time | grep TunerCatchup`) rather than read it afterwards.
+
 ## Football
 
 The Football screen lists yesterday's, today's and tomorrow's matches of the top five European leagues,
@@ -387,6 +433,20 @@ Getting to a match's figures while watching it:
   An event channel named after the match itself ("… Rayo Vallecano vs. Athletic Club … PPV 4") is
   offered too, and a folder's title line ("##### LIGUE 1+ #####") never is. The French folders'
   channels always come first, whatever language the device is set to: the listing is the French one.
+- **What it costs, on a weak TV.** Measured on the TCL with 5,800 channels and 27 matches, the first
+  refresh after launch took 31 s: 12 s matching the channels, 14 s reading the guide, 4.5 s matching
+  again, all while the picture played and the Football screen opened. The matching worked out, for
+  every match, what only depends on the channel list (each channel's station name, four regex passes;
+  its folder's country; its plain name; each club's search terms again for every channel); that is now
+  done once per channel list (`Football.Pool`) and each club's terms once per match (`TeamTerms`). The
+  guide went through a pull parser that builds every tag and text of the file; it now goes through the
+  byte scanner the Guide and Search use, a programme's text built only when it is on during a match.
+  What the guide said is saved (`football-guide-scan.json`) with the copy of the guide and the matches
+  it was for, so a launch with the same guide and matches doesn't read it again. Both run at background
+  priority. Result: 8.6 s for a launch that reads the guide, 1.4 s for one that doesn't, the channels
+  there before the screen is opened. The cards are built only for the rows about the one in focus (the
+  others are spaces of their height): the opening frame went from 940 ms to 350 ms, compiled. A refresh
+  over a second writes its stages to the log (`TunerFootball`).
 - **A picture nothing can decode** (neither the TV nor the bundled software decoder): the player
   library would play the sound over a black screen and report that all is well. `TunerPlayer` checks
   the tracks instead and shows "This TV can't show…" with the format, without retrying.
@@ -574,8 +634,8 @@ Language says otherwise; dates use `Lang.locale`.
 
 ## Not built yet
 
-Catch-up ("From start"), trailers, Stalker portals,
-phone/QR setup, parental PIN, hiding movie and series folders, movies and series from M3U playlists.
+The guide's past programmes (catch-up from the guide), trailers, Stalker portals,
+phone/QR setup, parental PIN, movies and series from M3U playlists.
 
 ## Updates
 
@@ -584,3 +644,18 @@ its version with the installed one and, when it is newer, says so once and offer
 Settings › About. Installing downloads the APK to the cache and hands it to Android's installer
 (the first time, Android asks to allow Tuner to install apps). Publishing a version is in
 [RELEASING.md](../RELEASING.md).
+
+An update arrives compiled (`installWithProfile`). Handed to the system installer alone, the APK
+was installed uncompiled ("verify") and stayed so: two days after 0.8.5 the TV still hadn't
+compiled it in its nightly upkeep, and a series' seasons took twice as long to go through (the
+slowest frame 176 ms, 98 compiled). The APK carries a compile profile (`assets/dexopt/baseline.prof`:
+the libraries' own and, from `src/main/baseline-prof.txt`, every method of Tuner's), in a form every
+Android reads; Android takes one at install only in its own version's form (a `.dm` beside the APK,
+"015" on Android 14, refused as "010"). So the profile library already in the app
+(`DeviceProfileWriter`, as it does at a first launch) writes the new APK's profile in this device's
+form, zipped as `primary.prof` into `base.dm`, and the pair goes through an install session of
+Tuner's own. Android asks the viewer to confirm as before; `dumpsys package com.perso.tuner` then
+says `speed-profile`, `install-dm`. Where it can't be done (before Android 9, a version the library
+doesn't know, a session refused) the system installer takes the APK as before. `adb shell am start
+-n com.perso.tuner/.MainActivity --ez test_reinstall true` installs the running version again this
+way, to see it without publishing one.

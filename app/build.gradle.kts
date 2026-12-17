@@ -97,6 +97,8 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.coil.compose)
+    // Puts the compile profile of an update in the device's own form, for the install (see Updater.installWithProfile).
+    implementation(libs.profileinstaller)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)

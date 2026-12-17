@@ -1,10 +1,20 @@
 package com.perso.tuner.data
 
+import android.annotation.SuppressLint
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.ContextCompat
+import androidx.profileinstaller.DeviceProfileWriter
+import androidx.profileinstaller.ProfileInstaller
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -105,6 +115,11 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
             return
         }
         state = UpdateState.Available(release)
+        if (!installWithProfile(apk, release)) systemInstall(apk, release)
+    }
+
+    /** Hands [apk] to the system installer, as an update always was before [installWithProfile]. */
+    private fun systemInstall(apk: File, release: AppRelease) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", apk)
         runCatching {
             context.startActivity(
@@ -113,6 +128,117 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }.onFailure { state = UpdateState.Failed(release, tr("this device has no installer to open")) }
+    }
+
+    /**
+     * Installs [apk] with its compile profile beside it, so that Android compiles it as it installs it. Handed to the
+     * system installer alone, an update was left uncompiled until the device's nightly upkeep, which a TV
+     * never seemed to do: two days after an update Tuner still ran uncompiled, and a series' seasons took twice as
+     * long to go through. The APK carries the profile in a form every Android version can read; the profile
+     * library already in the app puts it in this device's own form (as it does at the first launch), and the
+     * pair goes through an install session of Tuner's own. Android asks the viewer to confirm as before.
+     * False when it can't be done here (an old Android, a profile this device can't take, a session refused):
+     * the system installer then takes the APK as before.
+     */
+    private suspend fun installWithProfile(apk: File, release: AppRelease): Boolean = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return@withContext false
+        val metadata = runCatching { dexMetadata(apk) }.getOrNull() ?: return@withContext false
+        runCatching {
+            val installer = context.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(context.packageName) }
+            val id = installer.createSession(params)
+            try {
+                installer.openSession(id).use { session ->
+                    // "base.dm" goes with "base.apk": Android pairs them by name.
+                    for ((name, file) in listOf("base.apk" to apk, "base.dm" to metadata)) {
+                        session.openWrite(name, 0, file.length()).use { out ->
+                            file.inputStream().use { it.copyTo(out) }
+                            session.fsync(out)
+                        }
+                    }
+                    listen(release, apk)
+                    val callback = Intent(INSTALLED).setPackage(context.packageName)
+                    val pending = PendingIntent.getBroadcast(context, id, callback, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+                    session.commit(pending.intentSender)
+                }
+            } catch (e: Exception) {
+                runCatching { installer.abandonSession(id) }
+                throw e
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * The compile profile of [apk] in this device's form, as the dex metadata file Android takes beside an APK: a zip
+     * holding it as "primary.prof". Null when the profile library can't write one for this Android version.
+     */
+    @SuppressLint("RestrictedApi")
+    private fun dexMetadata(apk: File): File? {
+        val pm = context.packageManager
+        // The new APK's own assets: its profile is made for its own code.
+        val info = pm.getPackageArchiveInfo(apk.path, 0)?.applicationInfo ?: return null
+        info.sourceDir = apk.path
+        info.publicSourceDir = apk.path
+        val assets = pm.getResourcesForApplication(info).assets
+        val profile = File(apk.parentFile, "primary.prof").apply { delete() }
+        val quiet = object : ProfileInstaller.DiagnosticsCallback {
+            override fun onDiagnosticReceived(code: Int, data: Any?) = Unit
+            override fun onResultReceived(code: Int, data: Any?) = Unit
+        }
+        val writer = DeviceProfileWriter(assets, Runnable::run, quiet, "base.apk", "dexopt/baseline.prof", "dexopt/baseline.profm", profile)
+        if (!writer.deviceAllowsProfileInstallerAotWrites()) return null
+        writer.read().transcodeIfNeeded().write()
+        if (profile.length() == 0L) return null
+        val metadata = File(apk.parentFile, "base.dm")
+        ZipOutputStream(metadata.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("primary.prof"))
+            profile.inputStream().use { it.copyTo(zip) }
+            zip.closeEntry()
+        }
+        return metadata
+    }
+
+    /**
+     * What Android says of the session: it asks the viewer to confirm (its screen is opened), or it is done (the app
+     * is replaced and stops here), or it failed, when the system installer is given the APK alone instead. A viewer
+     * who declines is left with the update still on offer.
+     */
+    private fun listen(release: AppRelease, apk: File) {
+        receiver?.let { runCatching { context.unregisterReceiver(it) } }
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+                    PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                        @Suppress("DEPRECATION")
+                        val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+                        runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                            .onFailure { systemInstall(apk, release) }
+                    }
+                    PackageInstaller.STATUS_SUCCESS -> Unit
+                    PackageInstaller.STATUS_FAILURE_ABORTED -> state = UpdateState.Available(release)
+                    else -> systemInstall(apk, release)
+                }
+            }
+        }
+        receiver = r
+        ContextCompat.registerReceiver(context, r, IntentFilter(INSTALLED), ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    private var receiver: BroadcastReceiver? = null
+
+    /**
+     * From adb only: installs this very version again through [installWithProfile], to see an update arrive
+     * compiled without publishing one (`adb shell dumpsys package com.perso.tuner` then says "install-dm").
+     */
+    suspend fun testReinstall() {
+        val own = File(context.applicationInfo.sourceDir)
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val apk = File(dir, "Tuner-$installedVersion.apk")
+        withContext(Dispatchers.IO) { own.copyTo(apk, overwrite = true) }
+        val release = AppRelease(installedVersion, "")
+        if (!installWithProfile(apk, release)) systemInstall(apk, release)
     }
 
     /** Back from Android's permission screen: carry on with the update if Tuner was switched on there. */
@@ -172,5 +298,8 @@ class Updater(private val context: Context, private val http: OkHttpClient) {
 
     private companion object {
         const val REPOSITORY = "fvhde/tuner"
+
+        /** The action of the broadcast that carries what Android says of an install session (see [listen]). */
+        const val INSTALLED = "com.perso.tuner.UPDATE_INSTALLED"
     }
 }

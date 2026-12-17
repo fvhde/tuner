@@ -82,10 +82,10 @@ fun SettingsScreen(app: AppState) {
     ) {
         // The small window reaches down into this corner: the count of rows keeps clear of it.
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = (8 + if (app.miniWindow && app.miniSpot() == MiniSpot.Bar) miniWidth(app) + 2 * MINI_RIM else 0).dp, top = 4.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Tx(tr(SET_CATEGORIES[st.cat].name), 22, 800, modifier = Modifier.weight(1f))
+            Tx(app.settingsTitle(), 22, 800, modifier = Modifier.weight(1f))
             if (rows.size > SETTINGS_ROWS) Tx(tr("%d of %d", (st.i + 1).coerceAtMost(rows.size), rows.size), 15, color = text(.8f))
         }
-        key(st.cat) {
+        key(st.cat, st.page) {
           SlidingList(
               rows.size, st.i, SETTINGS_ROWS, 74, gap = 4, cursor = st.z == "rows",
               onTap = { i -> app.touch(false, press = true) { app.settings = st.copy(z = "rows", i = i) } }, onDrag = { app.settings = st.copy(z = "rows", i = it) },

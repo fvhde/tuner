@@ -253,6 +253,11 @@ private fun MatchMenu(app: AppState, st: FootballState, focused: Fixture?, modif
                 val set = app.reminderOn(focused)
                 SideAction(if (set) Icons.BellOn else Icons.Bell, tr("Remind me at kick-off"), inMenu && st.side == channels.size + 1, line(channels.size + 1)) { Tx(tr(if (set) "On" else "Off"), 16, 800) }
             }
+            // A match begun or over, from its kick-off, out of the archive of one of its channels.
+            app.kickoffReplay(focused)?.let { c ->
+                val at = channels.size + (if (remind) 2 else 1)
+                SideAction(Icons.Replay, tr("From kick-off"), inMenu && st.side == at, line(at)) { Tx(c.name, 14, 700, text(.8f)) }
+            }
         }
         val hint = when {
             focused == null -> ""
@@ -327,6 +332,9 @@ private fun androidx.compose.foundation.layout.ColumnScope.MatchCards(app: AppSt
     Box(Modifier.weight(1f).fillMaxWidth().outset(CARD_ROOM.dp).clipToBounds().padding(start = CARD_ROOM.dp, end = CARD_ROOM.dp, top = CARD_ROOM.dp)) {
         Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).graphicsLayer { translationY = -slid.dp.toPx() }, verticalArrangement = Arrangement.spacedBy(ROW_GAP.dp)) {
             rows.forEachIndexed { r, (title, list) ->
+                // Only the rows about the one in focus are built: the others are out of sight, and building every
+                // day's cards cost a weak TV half a second when the screen opened. A space keeps their place.
+                if (r < fr - 1 || r > fr + 2) { Spacer(Modifier.height((if (title.isEmpty()) FEATURED_H else SHELF_H).dp)); return@forEachIndexed }
                 val at = if (active && r == fr) fc else -1
                 if (title.isEmpty()) FeaturedRow(app, list, at) else Shelf(app, r, title, list, at, if (r == fr) fc else 0)
             }

@@ -286,6 +286,7 @@ private fun ScoreChip(app: AppState, f: com.perso.tuner.data.Fixture, modifier: 
 
 @Composable
 private fun LiveOsd(app: AppState, c: Channel, status: PlayStatus) {
+    app.play.shift?.let { ArchiveOsd(app, c, it, status); return }
     val progs = app.epg.cache[c.key]
     val now = progs?.at(app.now)
     val next = now?.let { progs.after(it) }
@@ -312,6 +313,35 @@ private fun LiveOsd(app: AppState, c: Channel, status: PlayStatus) {
         // The match on this channel: score, clock and the figures people look for first, without leaving the picture.
         // A match shown again: the two sides only, its score is for the panel.
         extra = match?.let { if (again) { { RerunStrip(it) } } else { { MatchStrip(app, it) } } },
+    )
+}
+
+/**
+ * A past programme played from the provider's archive (catch-up): where it has got to in the programme, and how far
+ * behind live that is. ◀◀ ▶▶ move a minute, "Live" goes back to the channel as it is now.
+ */
+@Composable
+private fun ArchiveOsd(app: AppState, c: Channel, shift: Shift, status: PlayStatus) {
+    val at = shift.from + app.player.position
+    val behind = (System.currentTimeMillis() - at).coerceAtLeast(0)
+    // The programme on at the moment playing, as the guide has it: the stream runs on past the one asked for.
+    val shown = app.epg.cache[c.key]?.at(at)?.let { Shift(shift.from, it.start, it.end, it.title) } ?: shift
+    OsdCard(
+        app = app,
+        leading = { Tint(true) { Logo(c.logo, c.name, 60, 14, focused = true, textSize = 18) } },
+        line = listOfNotNull(
+            c.num.toString(), c.name,
+            if (status == PlayStatus.Loading) tr("Connecting…") else tr("%s behind live", minutesLabel(behind)),
+        ).joinToString(" · "),
+        title = shown.title,
+        nextLabel = null,
+        nextTitle = null,
+        start = formatTime(shown.start),
+        end = formatTime(shown.end),
+        fraction = ((at - shown.start).toFloat() / (shown.end - shown.start).coerceAtLeast(1)).coerceIn(0f, 1f),
+        noProgress = "",
+        badge = tr("REPLAY"), badgeColor = white(.22f),
+        hint = "",
     )
 }
 

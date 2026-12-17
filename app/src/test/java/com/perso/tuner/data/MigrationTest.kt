@@ -73,8 +73,24 @@ class MigrationTest {
     }
 
     @Test
+    fun `version 4 to 5 keeps every row and leaves the layout Room expects`() {
+        val old = openDb(3)
+        fillVersion3(old)
+        old.createStatement().use { st -> MIGRATION_3_4_SQL.forEach(st::execute) }
+        val columns = tables.associateWith { t -> old.rows("PRAGMA table_info(`$t`)").map { it[1] as String } }
+        val before = tables.associateWith { rowsOf(old, it, columns.getValue(it)) }
+
+        old.createStatement().use { st -> MIGRATION_4_5_SQL.forEach(st::execute) }
+
+        assertEquals(before, tables.associateWith { rowsOf(old, it, columns.getValue(it)) })
+        assertEquals(layout(openDb(5)), layout(old))
+        // The channels wait for the next playlist update to say how far back they are kept.
+        assertEquals(listOf(listOf<Any?>("m:ab12", 0, 0, null), listOf<Any?>("x:11", 1, 0, null)), old.rows("SELECT `key`, archive, archiveDays, catchup FROM channel ORDER BY `key`"))
+    }
+
+    @Test
     fun `a new version of the database comes with a migration tested here`() {
         // Raising TunerDb's version writes a new file to app/schemas: this fails until its migration is added above.
-        assertEquals(listOf(3, 4), schemaVersions())
+        assertEquals(listOf(3, 4, 5), schemaVersions())
     }
 }

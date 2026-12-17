@@ -1,0 +1,5 @@
+# Tuner's own code, all of it, in the compile profile shipped in the APK (next to the libraries' own profiles).
+# The in-app updater hands this profile to Android with the new version (see Updater.installWithProfile), so that
+# an update arrives compiled: installed from inside the app without it, Tuner ran uncompiled for days on a TV,
+# and a series' seasons took over twice as long to go through.
+HSPLcom/perso/tuner/**;->**(**)**

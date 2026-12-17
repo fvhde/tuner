@@ -243,6 +243,23 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     var hiddenDecoder: String? = null
 
     private var live = true
+
+    /**
+     * Set while a past programme plays (catch-up, see data/Catchup.kt). Such a stream can't be sought in, so after a cut
+     * it is not sought back into but asked for again from the moment it had reached ([archiveBase] plus what has
+     * played since): this gives, for that moment (in ms from where the programme was first asked for), the addresses
+     * and the moment they really start at (a server is asked to the minute).
+     */
+    private var reopenAt: ((Long) -> Pair<List<String>, Long>?)? = null
+
+    /** Where the stream now open began, in ms after the moment first asked for (catch-up). */
+    private var archiveBase = 0L
+
+    /** Called with the address of a past programme that plays, so that the way it was asked for is remembered. */
+    var onArchivePlaying: ((String) -> Unit)? = null
+
+    /** True while a past programme plays. */
+    val archive get() = reopenAt != null
     private var urls = emptyList<String>()
     private var urlIndex = 0
     private var forceHls = false
@@ -380,9 +397,24 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
      * tried by itself when the first keeps failing. On-demand streams start at [startAt] and report their end.
      */
     fun play(streamUrl: String, live: Boolean = true, startAt: Long = 0, alternate: String? = null) {
+        start(live, listOfNotNull(streamUrl, alternate?.takeIf { it != streamUrl }), startAt, null)
+    }
+
+    /**
+     * A past programme (catch-up): [first] are the addresses to try for it, one after the other until one plays (the
+     * two ways an Xtream server may be asked); [reopen] gives them again for a later moment, for after a cut. Its
+     * position counts from the moment asked for, and it reports its end, where the live channel takes over.
+     */
+    fun playArchive(first: List<String>, reopen: (Long) -> Pair<List<String>, Long>?) {
+        start(false, first, 0, reopen)
+    }
+
+    private fun start(live: Boolean, urls: List<String>, startAt: Long, reopen: ((Long) -> Pair<List<String>, Long>?)?) {
         cancelJobs()
         this.live = live
-        urls = listOfNotNull(streamUrl, alternate?.takeIf { it != streamUrl })
+        reopenAt = reopen
+        archiveBase = 0
+        this.urls = urls
         urlIndex = 0
         forceHls = false
         fresh = true
@@ -413,10 +445,11 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         startMonitor()
     }
 
-    /** Stops and frees the provider connection. */
-    fun stop() {
+    /** Stops and frees the provider connection; with [loading], the screen says something is on its way. */
+    fun stop(loading: Boolean = false) {
         cancelJobs()
         urls = emptyList()
+        reopenAt = null
         exo.stop()
         exo.clearMediaItems()
         position = 0
@@ -426,7 +459,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         frameRate = 0f
         cues = emptyList()
         recovering = false
-        status = PlayStatus.Idle
+        status = if (loading) PlayStatus.Loading else PlayStatus.Idle
     }
 
     /** The Retry button: try again now rather than at the next automatic attempt. */
@@ -448,7 +481,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
     /** Reads the playhead into observable state; the UI calls this once a second while a movie plays. */
     fun tick() {
         if (live || urls.isEmpty()) return
-        position = exo.currentPosition.coerceAtLeast(0)
+        position = archiveBase + exo.currentPosition.coerceAtLeast(0)
         duration = exo.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: duration
     }
 
@@ -494,11 +527,16 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
 
     /** (Re)connects. Live TV always joins at the live edge; a movie carries on from where it was. */
     private fun open() {
+        // A past programme is asked for again from where it had got to; anything else on demand is sought back into.
+        val reopen = reopenAt
+        if (!fresh && reopen != null) {
+            val reached = archiveBase + exo.currentPosition.coerceAtLeast(0)
+            reopen(reached)?.takeIf { it.first.isNotEmpty() }?.let { (again, at) -> urls = again; urlIndex = urlIndex.coerceAtMost(again.size - 1); archiveBase = at }
+        } else if (!fresh && !live) resumeAt = maxOf(resumeAt, exo.currentPosition)
         val u = urls.getOrNull(urlIndex) ?: return
         val item = MediaItem.Builder().setUri(u).apply {
             if (forceHls || u.substringBefore('?').endsWith(".m3u8", ignoreCase = true)) setMimeType(MimeTypes.APPLICATION_M3U8)
         }.build()
-        if (!fresh && !live) resumeAt = maxOf(resumeAt, exo.currentPosition)
         fresh = false
         if (softwarePicture) {
             // What comes next may be for the TV's own decoder, which needs a surface nothing else has drawn on.
@@ -511,7 +549,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
         plainSound = wantsPlainSound()
         pictureDecoder = null
         soundDecoder = null
-        if (live) exo.setMediaItem(item) else exo.setMediaItem(item, resumeAt)
+        if (live || reopen != null) exo.setMediaItem(item) else exo.setMediaItem(item, resumeAt)
         exo.prepare()
         exo.playWhenReady = !paused
         bufferingSince = 0
@@ -526,6 +564,7 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
 
     private fun good() {
         openTimer?.cancel(); openTimer = null
+        if (archive) urls.getOrNull(urlIndex)?.let { onArchivePlaying?.invoke(it) }
         if (failures > 0) Log.i(TAG, "back after $failures attempt(s)")
         failures = 0
         lastError = null
@@ -551,12 +590,14 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
 
         // The same channel in the other container format often works when one of them doesn't: at once when
         // the provider refuses this one outright, after two failed attempts otherwise.
-        val swap = live && urls.size > 1 && (definitive || failures % 2 == 0)
+        // (So are the two ways of asking for a past programme.)
+        val swap = (live || archive) && urls.size > 1 && (definitive || failures % 2 == 0)
         if (swap) { urlIndex = (urlIndex + 1) % urls.size; forceHls = false }
 
         val tellViewer = when {
             everPlayed -> now - failingSince > (if (live) 20_000 else 30_000)
-            else -> timedOut || definitive || failures >= 3
+            // A past programme is given up on only once each way of asking for it has been tried.
+            else -> (timedOut || definitive || failures >= 3) && !(archive && failures < urls.size)
         }
         status = if (tellViewer) PlayStatus.Failed(lastError) else PlayStatus.Loading
         recovering = everPlayed && !tellViewer
@@ -1033,11 +1074,23 @@ class TunerPlayer(context: Context, http: OkHttpClient, private val scope: Corou
          * are not languages: broadcasters tag the original version "qaa" and the audio description (a voice
          * describing the picture for blind viewers) "qad". Null when the track doesn't say.
          */
-        fun languageLabel(code: String?): String? = when (code?.lowercase()) {
+        fun languageLabel(code: String?): String? = when (val tag = code?.lowercase()) {
             null, "", "und" -> null
             ORIGINAL -> tr("Original version")
             DESCRIPTION -> tr("Audio description")
-            else -> Locale(code).getDisplayLanguage(Locale(code)).takeIf { it.isNotBlank() }
+            else -> {
+                // ExoPlayer writes a language of a family as family-language ("hbs-hrv": Croatian, of Serbo-Croatian),
+                // and Android names only the two-letter codes ("hr"): the language is the second part, made two-letter.
+                val parts = tag.split('-')
+                val three = parts.getOrNull(1)?.takeIf { it.length == 3 } ?: parts[0]
+                val lang = if (three.length == 3) TWO_LETTER[three] ?: three else three
+                Locale(lang).getDisplayLanguage(Locale(lang)).takeIf { it.isNotBlank() && it != lang } ?: code
+            }
+        }
+
+        /** "hrv" → "hr": the three-letter codes of the languages Android knows by two letters. */
+        private val TWO_LETTER: Map<String, String> by lazy {
+            Locale.getISOLanguages().mapNotNull { two -> runCatching { Locale(two).isO3Language to two }.getOrNull() }.toMap()
         }
 
         /** "Dolby Digital+ 5.1", "AAC stereo": a sound format as a viewer could repeat it. */

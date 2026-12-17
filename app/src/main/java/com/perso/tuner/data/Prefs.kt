@@ -174,6 +174,11 @@ class Prefs(private val context: Context) {
         get() = sp.getString("extraGuide", "").orEmpty()
         set(v) = sp.edit().putString("extraGuide", v.trim()).apply()
 
+    /** The viewer's folders kept off Home (they stay in Channels, Movies, Series and the guide). */
+    var offHome: Set<Long>
+        get() = sp.getString("offHome", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }.toSet()
+        set(v) = sp.edit().putString("offHome", v.joinToString(",")).apply()
+
     /** Remind of the followed clubs' matches without being asked, match by match. */
     var remindOurs: Boolean
         get() = sp.getBoolean("remindOurs", true)
@@ -231,6 +236,18 @@ class Prefs(private val context: Context) {
     var glassClear: Boolean
         get() = sp.getBoolean("glassClear", true)
         set(v) = sp.edit().putBoolean("glassClear", v).apply()
+
+    /**
+     * Catch-up, as found out from the provider itself (see data/Catchup.kt): how its server is asked for a past
+     * programme ("path" or "php", Xtream's two ways; "m3u" as the playlist says; "" not tried yet; "none" when
+     * nothing worked), and the time zone its server counts in. Both go when the playlist changes.
+     */
+    var catchupForm: String
+        get() = sp.getString("catchupForm", "").orEmpty()
+        set(v) = sp.edit().putString("catchupForm", v).apply()
+    var catchupZone: String
+        get() = sp.getString("catchupZone", "").orEmpty()
+        set(v) = sp.edit().putString("catchupZone", v).apply()
 
     /** Xtream live streams: "ts" (MPEG-TS, works with most providers) or "m3u8" (HLS). */
     var liveFormat: String

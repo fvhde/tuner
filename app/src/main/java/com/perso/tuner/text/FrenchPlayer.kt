@@ -46,4 +46,17 @@ internal val FR_PLAYER = mapOf(
     "Sound delay" to "Décalage du son",
     // The other scores.
     "OTHER MATCHES" to "AUTRES MATCHS", "%d OF %d" to "%d SUR %d", "◀ ▶  More      ▼  Close" to "◀ ▶  Suite      ▼  Fermer", "▼  Close" to "▼  Fermer",
+    // Catch-up: past programmes from the provider's archive.
+    "Catch-up" to "Replay", "REPLAY" to "REPLAY", "%s behind live" to "%s de retard sur le direct", "1 min" to "1 min",
+    "From the start" to "Depuis le début", "From kick-off" to "Depuis le coup d'envoi", "Back to live" to "Revenir au direct",
+    "This programme can't be played again" to "Ce programme ne peut pas être revu",
+    "Your provider's archive doesn't answer: catch-up is off" to "Les archives de votre fournisseur ne répondent pas : replay désactivé",
+    "The archive doesn't reach further back" to "Les archives ne remontent pas plus loin",
+    "Not answering" to "Ne répond pas", "up to %s" to "jusqu'à %s", "%d day" to "%d jour", "%d days" to "%d jours",
+    "Your provider keeps no channel's past programmes" to "Votre fournisseur ne garde les programmes passés d'aucune chaîne",
+    "Your provider lists past programmes but didn't send them. OK tries again." to "Votre fournisseur annonce des programmes passés mais ne les a pas envoyés. OK pour réessayer.",
+    "Your provider's archive, checked the first time a past programme is played" to "Archives du fournisseur, vérifiées au premier programme passé lu",
+    "From the start, a minute back, from kick-off" to "Depuis le début, une minute en arrière, depuis le coup d'envoi",
+    "Catch-up will be tried again" to "Le replay sera réessayé",
+    "Your provider's archive has nothing for this channel" to "Les archives de votre fournisseur sont vides pour cette chaîne",
 )

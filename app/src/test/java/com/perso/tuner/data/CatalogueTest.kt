@@ -203,6 +203,20 @@ class CatalogueTest {
     }
 
     @Test
+    fun `a folder the viewer hid keeps its titles out of Recently added and Search`() {
+        val db = films().apply {
+            run("INSERT INTO category VALUES ('vod:1', 'vod', 'FILMS', 0, 0), ('vod:2', 'vod', 'FILMS VOSTFR', 1, 1)")
+            series(1, "Le Bureau (VF)", cat = "series:1", added = 10)
+            series(2, "Cachée (VF)", cat = "series:2", added = 20)
+            run("INSERT INTO category VALUES ('series:1', 'series', 'SERIES', 0, 0), ('series:2', 'series', 'SERIES CACHEES', 1, 1)")
+        }
+        // Dune's copy in the hidden folder (8) goes: the film is placed by, and drawn from, its latest copy still shown.
+        assertEquals(listOf(2, 4, 1, 7, 6, 5), db.ids(recentMoviesSql(120)))
+        assertEquals(listOf(listOf<Any?>(1)), db.rows("SELECT id FROM series WHERE $IN_SHOWN_FOLDER ORDER BY added DESC"))
+        assertEquals(listOf(listOf<Any?>(2), listOf<Any?>(3)), db.rows("SELECT id FROM movie WHERE name LIKE '%Dune%' AND $IN_SHOWN_FOLDER ORDER BY id"))
+    }
+
+    @Test
     fun `the films beside one in its folder never include its other copies`() {
         val db = films()
         // From Dune's first copy: what follows it, then what opens the folder.

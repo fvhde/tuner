@@ -1,6 +1,7 @@
 package com.perso.tuner
 
 import android.content.Intent
+import kotlinx.coroutines.launch
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -181,6 +182,23 @@ class MainActivity : ComponentActivity() {
         extras.getString("test_url")?.let { app.playTest(it, extras.getString("test_alt")) }
         // … --es test_hold "DOWN 3000"   (holds an arrow that long: `input keyevent` can't hold a key down)
         extras.getString("test_hold")?.let(::holdKey)
+        // … --ez test_reinstall true   (installs this version again the way an update is, compile profile and all)
+        if (extras.getBoolean("test_reinstall")) app.scope.launch { app.updater.testReinstall() }
+        // … --ez test_archive true   (says in the log, tag TunerArchive, what the provider keeps for catch-up)
+        if (extras.getBoolean("test_archive")) app.scope.launch {
+            // The provider takes one connection: the channel opened at launch would have it.
+            kotlinx.coroutines.delay(3_000)
+            app.player.stop()
+            kotlinx.coroutines.delay(1_000)
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.repo.xtream()?.probeArchive { android.util.Log.i("TunerArchive", it) } } }
+                .onFailure { android.util.Log.i("TunerArchive", "failed: ${it.javaClass.simpleName}") }
+                // And the programme it found, on screen, to see that it plays.
+                .getOrNull()?.let { app.playTest(it, null) }
+        }
+        // … --ei test_shift 20   (the channel being watched, from that many minutes ago, out of the provider's archive)
+        if (extras.containsKey("test_shift")) app.testShift(extras.getInt("test_shift"))
+        // … --es test_windows "20:45 20:15 120:30"   (what the archive sends for the channel watched, minutes ago:length, in the log)
+        extras.getString("test_windows")?.let { app.testWindows(it) }
         val name = extras.getString("name").orEmpty()
         extras.getString("m3u")?.let { return Playlist(Playlist.M3U, name.ifEmpty { tr("My playlist") }, url = it, epgUrl = extras.getString("epg").orEmpty()) }
         val server = extras.getString("server")?.let(::normalizeServer) ?: return null

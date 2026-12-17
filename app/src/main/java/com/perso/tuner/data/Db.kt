@@ -43,6 +43,10 @@ data class Channel(
     val url: String?,
     val sort: Int,
     val archive: Boolean = false,
+    /** How many days back the provider keeps this channel (catch-up); 0 when it doesn't say. */
+    @ColumnInfo(defaultValue = "0") val archiveDays: Int = 0,
+    /** An M3U playlist's own way to ask for this channel's past ("mode|source", see data/Catchup.kt); null for Xtream and for none. */
+    val catchup: String? = null,
 )
 
 @Entity(tableName = "programme", indices = [Index(value = ["channelKey", "start"])])
@@ -161,6 +165,12 @@ data class Unkeyed(val id: Int, val name: String, val year: String?)
 
 /** The columns of a [PosterItem] for an entry that stands for itself. */
 const val MOVIE_POSTER = "id, name, poster, rating, year, 1 AS copies, groupKey"
+/**
+ * Titles whose provider folder the viewer has not hidden (Settings › Folders): what "Recently added" and Search
+ * list. A hidden folder's titles are only reached from the viewer's own folders and "Continue watching".
+ */
+const val IN_SHOWN_FOLDER = "categoryKey NOT IN (SELECT `key` FROM category WHERE hidden = 1)"
+
 const val SERIES_POSTER = "id, name, poster, rating, year, 1 AS copies, NULL AS groupKey"
 
 @Dao
@@ -172,7 +182,7 @@ interface TunerDao {
     @Query("SELECT " + MOVIE_POSTER + " FROM movie WHERE id IN (:ids)")
     suspend fun moviesById(ids: List<Int>): List<PosterItem>
 
-    @Query("SELECT " + MOVIE_POSTER + " FROM movie WHERE name LIKE :q ORDER BY name LIMIT :limit")
+    @Query("SELECT " + MOVIE_POSTER + " FROM movie WHERE name LIKE :q AND " + IN_SHOWN_FOLDER + " ORDER BY name LIMIT :limit")
     suspend fun searchMovies(q: String, limit: Int): List<PosterItem>
 
     @Query("SELECT * FROM movie WHERE id = :id")
@@ -212,13 +222,13 @@ interface TunerDao {
     @Query("DELETE FROM movie WHERE id IN (:ids)")
     suspend fun deleteMoviesById(ids: List<Int>)
 
-    @Query("SELECT " + SERIES_POSTER + " FROM series ORDER BY added DESC, sort LIMIT :limit")
+    @Query("SELECT " + SERIES_POSTER + " FROM series WHERE " + IN_SHOWN_FOLDER + " ORDER BY added DESC, sort LIMIT :limit")
     suspend fun recentSeries(limit: Int): List<PosterItem>
 
     @Query("SELECT " + SERIES_POSTER + " FROM series WHERE id IN (:ids)")
     suspend fun seriesById(ids: List<Int>): List<PosterItem>
 
-    @Query("SELECT " + SERIES_POSTER + " FROM series WHERE name LIKE :q ORDER BY name LIMIT :limit")
+    @Query("SELECT " + SERIES_POSTER + " FROM series WHERE name LIKE :q AND " + IN_SHOWN_FOLDER + " ORDER BY name LIMIT :limit")
     suspend fun searchSeries(q: String, limit: Int): List<PosterItem>
 
     @Query("SELECT * FROM series WHERE id = :id")
@@ -326,6 +336,12 @@ interface TunerDao {
     @Query("DELETE FROM folder WHERE id = :id")
     suspend fun deleteFolder(id: Long)
 
+    @Query("UPDATE folder SET name = :name WHERE id = :id")
+    suspend fun renameFolder(id: Long, name: String)
+
+    @Query("UPDATE folder SET sort = :sort WHERE id = :id")
+    suspend fun setFolderSort(id: Long, sort: Int)
+
     @Query("SELECT * FROM folder_item ORDER BY sort")
     suspend fun folderItems(): List<FolderItem>
 
@@ -341,7 +357,7 @@ interface TunerDao {
 
 @Database(
     entities = [Category::class, Channel::class, Programme::class, Folder::class, FolderItem::class, Movie::class, Series::class, Progress::class, EpgState::class],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class TunerDb : RoomDatabase() {
@@ -359,9 +375,13 @@ abstract class TunerDb : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) = MIGRATION_3_4_SQL.forEach(db::execSQL)
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) = MIGRATION_4_5_SQL.forEach(db::execSQL)
+        }
+
         fun open(context: Context): TunerDb =
             Room.databaseBuilder(context, TunerDb::class.java, "tuner.db")
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigration()
                 .build()
     }
@@ -386,4 +406,14 @@ internal val MIGRATION_3_4_SQL = listOf(
     "CREATE INDEX IF NOT EXISTS `index_movie_groupKey` ON `movie` (`groupKey`)",
     "ALTER TABLE `series` ADD COLUMN `sortTitle` TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE `series` ADD COLUMN `lang` TEXT NOT NULL DEFAULT ''",
+)
+
+/**
+ * Version 4 to 5: how far back each channel's archive reaches, and an M3U playlist's own way to ask for it
+ * (catch-up). Columns added, nothing rewritten; the next playlist update fills them in. Meanwhile a channel
+ * known to keep an archive is taken to keep a day of it.
+ */
+internal val MIGRATION_4_5_SQL = listOf(
+    "ALTER TABLE `channel` ADD COLUMN `archiveDays` INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE `channel` ADD COLUMN `catchup` TEXT",
 )

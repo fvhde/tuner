@@ -632,11 +632,18 @@ private fun hasTerm(text: String, term: String, stems: Boolean = true): Boolean 
     return false
 }
 
-/** [plainText] must already be [plain]. A country is named in full: "niger" is not the start of "nigeria". */
-fun mentions(plainText: String, team: String): Boolean {
-    val country = countryOf(team) != null && plain(team) !in ALIASES
-    return teamTerms(team).any { hasTerm(plainText, it, stems = !country) }
+/**
+ * What says [team] in a text ([plain] already), worked out once to look through many texts: the guide's
+ * programmes, the provider's channel names. A country is named in full: "niger" is not the start of "nigeria".
+ */
+class TeamTerms(team: String) {
+    private val terms = teamTerms(team)
+    private val stems = !(countryOf(team) != null && plain(team) !in ALIASES)
+    fun inText(plainText: String): Boolean = terms.any { hasTerm(plainText, it, stems) }
 }
+
+/** [plainText] must already be [plain]. A country is named in full: "niger" is not the start of "nigeria". */
+fun mentions(plainText: String, team: String): Boolean = TeamTerms(team).inText(plainText)
 
 /** True when [p] can be the live coverage of a match kicking off at [kickoff]: it must span most of the game. */
 fun spansMatch(start: Long, end: Long, kickoff: Long): Boolean =
@@ -767,10 +774,15 @@ fun isSeparator(name: String): Boolean = name.trimStart().startsWith("##")
  * "MATCH 3" event channel of the Ligue 1 folder, or the numbered "LIGUE 1+ 4") and plain "DAZN" (the DAZN
  * event channels of that competition).
  */
-fun channelsFor(broadcaster: String, competition: String?, pool: List<Pair<Channel, String>>): List<Channel> {
+fun channelsFor(
+    broadcaster: String,
+    competition: String?,
+    pool: List<Pair<Channel, String>>,
+    // The pool's names through [station]: four regex passes a name, worked out once for every match of the day.
+    stations: List<Pair<Channel, String>> = pool.map { it.first to station(it.first.name) },
+): List<Channel> {
     val wanted = station(broadcaster)
     if (wanted.isEmpty()) return emptyList()
-    val stations = pool.map { it.first to station(it.first.name) }
     fun named(vararg names: String) = names.flatMap { n -> stations.filter { it.second == n }.map { it.first }.sortedBy { quality(it.name) } }
     // Where the Ligue 1+ channels are numbered, the first one is the main channel.
     val exact = if (wanted == "ligue 1+") named(wanted, "ligue 1+ 1") else named(wanted)
@@ -799,8 +811,30 @@ fun channelsFor(broadcaster: String, competition: String?, pool: List<Pair<Chann
  * The event channels of [pool] put up for this very match: the ones whose own name gives both clubs
  * ("Live | FC Séville vs. Málaga | LALIGA | FR: DAZN PPV 2"). [plainNames] are the pool's names through [plain].
  */
-fun eventChannels(home: String, away: String, pool: List<Pair<Channel, String>>, plainNames: List<String>): List<Channel> =
-    pool.indices.filter { mentions(plainNames[it], home) && mentions(plainNames[it], away) }.map { pool[it].first }.sortedBy { quality(it.name) }
+fun eventChannels(home: String, away: String, pool: List<Pair<Channel, String>>, plainNames: List<String>): List<Channel> {
+    val h = TeamTerms(home)
+    val a = TeamTerms(away)
+    return pool.indices.filter { h.inText(plainNames[it]) && a.inText(plainNames[it]) }.map { pool[it].first }.sortedBy { quality(it.name) }
+}
+
+/**
+ * Runs [block] (work that doesn't suspend: reading the guide, going through the channels) at background
+ * priority, so that the picture and the menus keep the CPU of a weak TV; the thread gets its priority back after.
+ */
+private inline fun <T> gently(block: () -> T): T {
+    val tid = android.os.Process.myTid()
+    val was = android.os.Process.getThreadPriority(tid)
+    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+    try {
+        return block()
+    } finally {
+        android.os.Process.setThreadPriority(was)
+    }
+}
+
+/** What the guide said of the day's matches (see [Football.scanGuide]), kept on disk between launches with the copy of the guide it was read from. */
+@Serializable
+private class SavedScan(val stamp: Long, val at: Long, val ids: List<Int>, val found: Map<Int, List<String>>)
 
 // ------------------------------------------------------------------ the hub
 
@@ -1325,6 +1359,10 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         if (!hasKey || job?.isActive == true) return
         job = scope.launch {
             loading = fixtures.isEmpty()
+            // How long each stage took, in the log when the whole is slow (a weak TV, a big guide).
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            val marks = StringBuilder()
+            fun mark(stage: String) { marks.append(stage).append(' ').append(android.os.SystemClock.elapsedRealtime() - t0).append(" ms, ") }
             try {
                 val now = System.currentTimeMillis()
                 // Today, tomorrow, and last night's results.
@@ -1334,9 +1372,11 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
                 dates.forEach { held(it) }
                 shownDays = dates
                 publish()
+                mark("held")
                 // A schedule grown old is checked there too, a few times a day at most.
                 val stale = dates.any { d -> days[d]?.let { h -> now - h.at > 12 * HOUR && h.list.any { !it.settled && it.kickoff > now } } == true }
                 if (stale && now - scheduleAt > 4 * HOUR) { scheduleAt = now; syncScores(5 * MINUTE, always = true) } else if (results) syncScores(MINUTE)
+                mark("scores")
                 var failure: IOException? = null
                 for ((i, d) in dates.withIndex()) {
                     try { dayList(d, results) } catch (e: IOException) { if (i == 0) failure = e }
@@ -1348,7 +1388,9 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
                     standIn(dates)
                 }
                 publish()
+                mark("days")
                 lookAhead()
+                mark("ahead")
                 failure?.let { if (days[dates[0]] == null) throw it }
                 error = null
                 // Who shows what: a French TV listing first (it knows the channel even when the guide doesn't)…
@@ -1356,17 +1398,30 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
                     listingsTried = now
                     withContext(Dispatchers.IO) { runCatching { loadListings() } }.onSuccess { listings = it; listingsAt = System.currentTimeMillis() }
                 }
+                mark("listings")
                 val ids = fixtures.mapTo(HashSet()) { it.id }
+                // Just after launch, what an earlier launch found in the same copy of the guide for the same
+                // matches still holds: the channels come at once, and the guide isn't read again.
+                if (ids.isNotEmpty() && ids != scannedFor) withContext(Dispatchers.IO) { savedScan(ids) }?.let { saved ->
+                    found = saved.found.mapValues { it.value.toSet() }; scannedFor = ids; scannedAt = saved.at
+                    mark("saved guide")
+                }
                 rematch(ids)
+                mark("match")
                 // …then the guide, read again when the fixtures change (a new day) or it has grown old.
                 if (ids.isNotEmpty() && (ids != scannedFor || now - scannedAt > 6 * HOUR) && now - scanTried > 10 * MINUTE) {
                     scanTried = now
                     guideNote = tr("Reading your guide to find the channels…")
                     val list = fixtures
                     val scan = withContext(Dispatchers.IO) { runCatching { scanGuide(list) } }
-                    scan.onSuccess { found = it; scannedFor = ids; scannedAt = System.currentTimeMillis(); guideNote = "" }
+                    scan.onSuccess {
+                        found = it; scannedFor = ids; scannedAt = System.currentTimeMillis(); guideNote = ""
+                        withContext(Dispatchers.IO) { saveScan(ids, scannedAt, it) }
+                    }
                         .onFailure { guideNote = tr("Your guide couldn't be read (%s)", it.message ?: it.javaClass.simpleName) }
+                    mark("guide")
                     rematch(ids)
+                    mark("match again")
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -1374,6 +1429,8 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
                 error = if (budgetLeft() <= 0 && fixtures.isNotEmpty()) null else e.message ?: e.javaClass.simpleName
             } finally {
                 loading = false
+                val total = android.os.SystemClock.elapsedRealtime() - t0
+                if (total > 1000) android.util.Log.i("TunerFootball", "refresh: ${marks}total $total ms (${fixtures.size} matches)")
             }
         }
     }
@@ -1718,17 +1775,34 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
         val from = list.minOf { it.kickoff } - 3 * HOUR
         val to = list.maxOf { it.kickoff } + HOUR
         val out = HashMap<Int, HashSet<String>>()
-        file.inputStream().let(::maybeGunzip).use { input ->
-            val parser = Xml.newPullParser()
-            parser.setInput(input, null)
-            parseXmlTv(parser, wanted, from, to) { id, start, end, title, desc ->
-                // Cheap test first: is any fixture kicking off while this programme is on?
-                if (list.none { spansMatch(start, end, it.kickoff) }) return@parseXmlTv
-                val prog = Prog(start, end, title, desc)
-                for (f in list) if (broadcasts(prog, f)) out.getOrPut(f.id) { HashSet() } += id
+        // The same test as [broadcasts], with each club's terms worked out once rather than for every programme.
+        val terms = list.associate { it.id to (TeamTerms(it.home.name) to TeamTerms(it.away.name)) }
+        // The fast reader the Guide and Search use: a programme's texts are only built when it is on during a match.
+        gently {
+            file.inputStream().let(::maybeGunzip).use { input ->
+                scanProgrammes(input, from, to, { it in wanted }) { b ->
+                    val on = list.filter { spansMatch(b.start, b.end, it.kickoff) }
+                    if (on.isEmpty()) return@scanProgrammes
+                    val text = plain(b.title().orEmpty() + " " + b.desc().orEmpty())
+                    for (f in on) {
+                        val (home, away) = terms.getValue(f.id)
+                        if (home.inText(text) && away.inText(text)) out.getOrPut(f.id) { HashSet() } += b.channel
+                    }
+                }
             }
         }
         return out
+    }
+
+    private val scanFile get() = File(cacheDir, "football-guide-scan.json")
+
+    /** The guide's findings saved at an earlier launch, when they are for these matches and this copy of the guide. */
+    private fun savedScan(ids: Set<Int>): SavedScan? = runCatching {
+        json.decodeFromString<SavedScan>(scanFile.readText()).takeIf { it.ids.toSet() == ids && it.stamp == guide.stamp() && it.stamp > 0 }
+    }.getOrNull()
+
+    private fun saveScan(ids: Set<Int>, at: Long, found: Map<Int, Set<String>>) {
+        runCatching { scanFile.writeText(json.encodeToString(SavedScan(guide.stamp(), at, ids.toList(), found.mapValues { it.value.toList() }))) }
     }
 
     /** The football TV listing, fetched at most every three hours and kept on disk between launches. */
@@ -1768,27 +1842,58 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
      * channels the TV listing names (own-country broadcasters, found by name: they are suggested even
      * when the guide says nothing), then the channels whose guide lists the match, own country first.
      */
+    /**
+     * What [match] needs of each channel, worked out once per channel list rather than for every match: the
+     * channels of the listing's country (by folder: a few dozen tests, not thousands), their station names and
+     * plain names, and the channels by guide id.
+     */
+    private class Pool(
+        val lib: Library,
+        val pool: List<Pair<Channel, String>>,
+        val homeKeys: Set<String>,
+        val firstKeys: Set<String>,
+        val byId: Map<String, List<Channel>>,
+        val stations: List<Pair<Channel, String>>,
+        val plainNames: List<String>,
+    )
+
+    @Volatile private var pooled: Pool? = null
+
+    private fun poolOf(lib: Library): Pool {
+        pooled?.takeIf { it.lib === lib }?.let { return it }
+        val visible = lib.visibleChannels.filter { !isSeparator(it.name) }
+        fun folder(c: Channel) = lib.categoryByKey[c.categoryKey]?.name.orEmpty()
+        val homeFolders = HashMap<String, Boolean>()
+        val home = visible.filter { c -> homeFolders.getOrPut(c.categoryKey) { homeFolder(folder(c)) } }.map { it to folder(it) }
+        val pool = home.ifEmpty { visible.map { it to folder(it) } }
+        // The listing's country comes first in every list: with a provider that has the whole world's
+        // channels, the French ones are the ones a French listing is about.
+        val firstFolders = HashMap<String, Boolean>()
+        val firstKeys = home.filter { (c, name) -> firstFolders.getOrPut(c.categoryKey) { folderOf(LISTING_COUNTRY, name) } }.mapTo(HashSet()) { it.first.key }
+        return Pool(
+            lib, pool, home.mapTo(HashSet()) { it.first.key }, firstKeys,
+            visible.filter { !it.epgId.isNullOrBlank() }.groupBy { it.epgId!! },
+            pool.map { it.first to station(it.first.name) }, pool.map { plain(it.first.name) },
+        ).also { pooled = it }
+    }
+
     private suspend fun match() {
         val list = fixtures
         if (list.isEmpty()) return
         val hits = found
         val tv = listings
         val lib = repo.library
-        val result = withContext(Dispatchers.Default) {
-            val visible = lib.visibleChannels.filter { !isSeparator(it.name) }
-            val folder = { c: Channel -> lib.categoryByKey[c.categoryKey]?.name.orEmpty() }
-            val home = visible.map { it to folder(it) }.filter { homeFolder(it.second) }
-            val pool = home.ifEmpty { visible.map { it to folder(it) } }
-            val homeKeys = home.mapTo(HashSet()) { it.first.key }
-            // The listing's country comes first in every list: with a provider that has the whole world's
-            // channels, the French ones are the ones a French listing is about.
-            val firstKeys = home.filter { folderOf(LISTING_COUNTRY, it.second) }.mapTo(HashSet()) { it.first.key }
-            val byId = visible.filter { !it.epgId.isNullOrBlank() }.groupBy { it.epgId!! }
+        val result = withContext(Dispatchers.Default) { gently {
+            val p = poolOf(lib)
+            val pool = p.pool
+            val homeKeys = p.homeKeys
+            val firstKeys = p.firstKeys
+            val byId = p.byId
             val byFixture = HashMap<Int, List<Channel>>()
             val names = HashMap<Int, List<String>>()
             val guideIndex = HashMap<String, ArrayList<Int>>()
             val channelIndex = HashMap<String, ArrayList<Int>>()
-            val poolNames = pool.map { plain(it.first.name) }
+            val poolNames = p.plainNames
             for (f in list) {
                 val line = tv.forFixture(f)
                 if (line != null && line.broadcasters.isNotEmpty()) names[f.id] = line.broadcasters
@@ -1796,9 +1901,9 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
                 // The stations the listing names, then the event channels put up for this very match, then
                 // the guesses (plain "DAZN" names no channel: its channels for that competition are tried).
                 val (guessed, sure) = line?.broadcasters.orEmpty().partition { station(it) == "dazn" }
-                val named = (sure.map { channelsFor(it, line?.competition ?: f.league, pool) } +
+                val named = (sure.map { channelsFor(it, line?.competition ?: f.league, pool, p.stations) } +
                     listOf(eventChannels(f.home.name, f.away.name, pool, poolNames)) +
-                    guessed.map { channelsFor(it, line?.competition ?: f.league, pool) }).filter { it.isNotEmpty() }
+                    guessed.map { channelsFor(it, line?.competition ?: f.league, pool, p.stations) }).filter { it.isNotEmpty() }
                 val ids = hits[f.id].orEmpty()
                 ids.forEach { guideIndex.getOrPut(it) { ArrayList() } += f.id }
                 val listed = ids.mapNotNull { byId[it] }.map { g -> g.sortedBy { quality(it.name) } }
@@ -1810,7 +1915,7 @@ class Football(private val repo: Repo, private val scope: CoroutineScope, privat
                 ordered.forEach { channelIndex.getOrPut(it.key) { ArrayList() } += f.id }
             }
             listOf(byFixture, names, guideIndex, channelIndex)
-        }
+        } }
         @Suppress("UNCHECKED_CAST")
         run {
             channels = result[0] as Map<Int, List<Channel>>

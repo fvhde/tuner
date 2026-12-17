@@ -19,7 +19,8 @@ import java.io.IOException
 
 class ProviderException(message: String) : IOException(message)
 
-data class XtAccount(val status: String, val maxConnections: Int?, val formats: List<String>)
+/** [timezone]: the zone the server counts in (a past programme's start is asked for in it), null when it doesn't say. */
+data class XtAccount(val status: String, val maxConnections: Int?, val formats: List<String>, val timezone: String? = null)
 data class XtCategory(val id: String, val name: String)
 data class XtStream(
     val id: Int,
@@ -29,6 +30,8 @@ data class XtStream(
     val epgId: String?,
     val categoryId: String?,
     val archive: Boolean,
+    /** How many days back the archive reaches (`tv_archive_duration`), 0 when not said. */
+    val archiveDays: Int = 0,
 )
 
 data class XtProgramme(val start: Long, val end: Long, val title: String, val desc: String?)
@@ -139,7 +142,8 @@ class XtreamApi(private val http: OkHttpClient, private val playlist: Playlist) 
         if (info.int("auth") == 0) throw ProviderException(tr("The provider refused this username and password"))
         val formats = (info["allowed_output_formats"] as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
-        return XtAccount(info.str("status") ?: "Active", info.int("max_connections"), formats)
+        val zone = (root["server_info"] as? JsonObject)?.let { Catchup.serverZone(it.str("timezone"), it.str("time_now"), it.str("timestamp_now")?.toLongOrNull()) }
+        return XtAccount(info.str("status") ?: "Active", info.int("max_connections"), formats, zone)
     }
 
     fun liveCategories(): List<XtCategory> = categories("get_live_categories")
@@ -185,6 +189,7 @@ class XtreamApi(private val http: OkHttpClient, private val playlist: Playlist) 
             epgId = o.str("epg_channel_id"),
             categoryId = o.str("category_id"),
             archive = (o.int("tv_archive") ?: 0) > 0,
+            archiveDays = o.int("tv_archive_duration") ?: 0,
         )
     }
 
@@ -290,6 +295,73 @@ class XtreamApi(private val http: OkHttpClient, private val playlist: Playlist) 
             )
         }.sortedBy { it.start }
     }
+
+    /**
+     * From adb only (`--ez test_archive true`): what the provider keeps for catch-up, said in the log (tag
+     * TunerArchive) without the account or an address in it. How many channels have an archive and how many days
+     * it holds, which sports channels are among them, and whether a programme of two hours ago comes, in the two
+     * ways Xtream servers are asked for one.
+     */
+    fun probeArchive(log: (String) -> Unit): String? {
+        data class Kept(val id: Int, val name: String, val days: Int)
+        val kept = ArrayList<Kept>()
+        var total = 0
+        streamList<Kept?>("get_live_streams", 1000, { batch -> kept += batch.filterNotNull() }) { o ->
+            total++
+            if ((o.int("tv_archive") ?: 0) <= 0) null
+            else Kept(o.int("stream_id") ?: return@streamList null, o.str("name").orEmpty(), o.int("tv_archive_duration") ?: 0)
+        }
+        log("channels: $total, with an archive: ${kept.size}")
+        kept.groupingBy { it.days }.eachCount().toSortedMap().forEach { (days, n) -> log("  archive of $days days: $n channels") }
+        val sport = Regex("(?i)bein|canal\\+?.*(sport|foot)|rmc sport|eurosport|dazn|l.?equipe|arena sport|sky sport|ligue ?1|foot")
+        val sports = kept.filter { sport.containsMatchIn(it.name) }
+        log("sports channels with an archive: ${sports.size}")
+        sports.take(40).forEach { log("  ${it.name}: ${it.days} days") }
+        // The server's own time zone: the start of a programme is asked for in it.
+        val zone = runCatching {
+            val root = call(api(null)).use { json.parseToJsonElement(it.body?.string().orEmpty()) as JsonObject }
+            (root["server_info"] as? JsonObject)?.let { info ->
+                log("server says zone ${info.str("timezone") ?: "-"}, clock ${info.str("time_now") ?: "-"}")
+                Catchup.serverZone(info.str("timezone"), info.str("time_now"), info.str("timestamp_now")?.toLongOrNull())
+            }
+        }.getOrNull()
+        log("server time zone: ${zone ?: "not said"}")
+        val tz = zone?.let { java.util.TimeZone.getTimeZone(it) } ?: java.util.TimeZone.getDefault()
+        val target = sports.firstOrNull() ?: kept.firstOrNull() ?: return null
+        val startAt = (System.currentTimeMillis() - 2 * 3_600_000L) / 300_000L * 300_000L
+        fun format(pattern: String) = java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply { timeZone = tz }.format(java.util.Date(startAt))
+        log("trying ${target.name}, 30 min from two hours ago")
+        val tries = listOf(
+            "path" to "$base/timeshift/${playlist.user}/${playlist.pass}/30/${format("yyyy-MM-dd:HH-mm")}/${target.id}.ts",
+            "php" to ("$base/streaming/timeshift.php").toHttpUrlOrNull()?.newBuilder()?.addQueryParameter("username", playlist.user)
+                ?.addQueryParameter("password", playlist.pass)?.addQueryParameter("stream", target.id.toString())
+                ?.addQueryParameter("start", format("yyyy-MM-dd:HH-mm"))?.addQueryParameter("duration", "30")?.build()?.toString(),
+        )
+        for ((way, url) in tries) if (url != null) log("  $way: ${sniff(url)}")
+        return tries.first().second
+    }
+
+    /**
+     * What an address sends (a test probe): its HTTP code and type, and what its first bytes are. Whatever it quotes
+     * of its answer goes without the login.
+     */
+    fun sniff(url: String): String = runCatching {
+        http.newCall(Request.Builder().url(url).header("User-Agent", USER_AGENT).build()).execute().use { res ->
+            val head = ByteArray(1024)
+            val n = res.body?.byteStream()?.let { input -> var read = 0; while (read < head.size) { val k = input.read(head, read, head.size - read); if (k < 0) break; read += k }; read } ?: 0
+            // MPEG-TS: a 0x47 every 188 bytes, from wherever the first whole packet starts.
+            val sync = (0 until 188).firstOrNull { k -> k + 376 < n && head[k] == 0x47.toByte() && head[k + 188] == 0x47.toByte() && head[k + 376] == 0x47.toByte() }
+            val kind = when {
+                sync != null -> "MPEG-TS (packets from byte $sync)"
+                String(head, 0, n.coerceAtMost(7)) == "#EXTM3U" -> "HLS playlist"
+                n == 0 -> "nothing"
+                else -> "\"" + String(head, 0, n.coerceAtMost(120)).map { if (it.code in 32..126) it else '.' }.joinToString("")
+                    .replace(playlist.user, "USER").replace(playlist.pass, "PASS") + "\""
+            }
+            val moved = if (res.priorResponse != null) ", redirected" else ""
+            "HTTP ${res.code}$moved, ${res.header("Content-Type") ?: "no type"}, first $n bytes: $kind"
+        }
+    }.getOrElse { "failed: ${it.javaClass.simpleName}" }
 
     fun liveUrl(streamId: Int, format: String) = "$base/live/${playlist.user}/${playlist.pass}/$streamId.$format"
     fun movieUrl(id: Int, ext: String) = "$base/movie/${playlist.user}/${playlist.pass}/$id.$ext"

@@ -227,7 +227,8 @@ class Vod(private val app: AppState) {
     private fun watchCatalogue() {
         if (watching) return
         watching = true
-        scope.launch { snapshotFlow { repo.vod }.drop(1).collect { reload(true); reload(false) } }
+        // The viewer's folders are shelves too: one deleted, renamed or moved changes the list as well.
+        scope.launch { snapshotFlow { repo.vod to repo.favs }.drop(1).collect { reload(true); reload(false) } }
     }
 
     private fun reload(isMovies: Boolean) {
